@@ -1,0 +1,900 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SALVO
+{
+    public sealed partial class WsoCombatHud
+    {
+        // =====================================================================
+        // Builders
+        // =====================================================================
+
+        private void BuildCursorRadiusRing(Transform canvasRoot)
+        {
+            _cursorRadiusRoot = new GameObject("SALVO_CursorRadius", typeof(RectTransform));
+            _cursorRadiusRoot.transform.SetParent(canvasRoot, false);
+            var rt = _cursorRadiusRoot.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(40f, 40f);
+            _cursorRadiusImg = WsoTheme.CreateImage(_cursorRadiusRoot.transform, "Ring", ThinRingSprite(), CursorRingCol, false, Image.Type.Simple);
+            _cursorRadiusImg.raycastTarget = false;
+            StretchFill(_cursorRadiusImg.rectTransform, 0f, 0f, 0f, 0f);
+            _cursorRadiusRoot.SetActive(false);
+        }
+
+        // Thin outline ring (the shared Circle sprite is a filled disc — wrong for a radius ring).
+        private static Sprite ThinRingSprite()
+        {
+            if (_thinRingSprite != null) return _thinRingSprite;
+            const int size = 512;
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            t.filterMode = FilterMode.Bilinear;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var pixels = new Color32[size * size];
+            float half = size * 0.5f;
+            float outer = half - 3f;
+            float borderW = 2.5f;
+            for (int y = 0; y < size; y++)
+            {
+                int row = y * size;
+                float dy = y + 0.5f - half;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ringDist = Mathf.Abs(d - (outer - borderW * 0.5f));
+                    float ringAlpha = Mathf.Clamp01((borderW * 0.5f + 0.8f - ringDist) / 1.2f);
+                    byte a = (byte)Mathf.RoundToInt(ringAlpha * 255f);
+                    pixels[row + x] = new Color32(255, 255, 255, a);
+                }
+            }
+            t.SetPixels32(pixels);
+            t.Apply(true, false);
+            _thinRingSprite = Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            _thinRingSprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return _thinRingSprite;
+        }
+
+        // Ring diameter in canvas pixels for a world radius at fov/dist. 0 when not drawable.
+        internal static int CursorRingDiameterPx(float rangeM, float targetDistM, float fovYDeg, float canvasH)
+        {
+            if (rangeM <= 0f || targetDistM <= 1f || fovYDeg <= 1f || canvasH <= 0f) return 0;
+            float tanHalf = Mathf.Tan(fovYDeg * 0.5f * Mathf.Deg2Rad);
+            if (tanHalf <= 0.001f) return 0;
+            float pxPerMeter = (canvasH * 0.5f) / (tanHalf * targetDistM);
+            float diam = rangeM * 2f * pxPerMeter * 0.45f;
+            if (diam < 24f) return 0;
+            if (diam > canvasH * 0.30f) diam = canvasH * 0.30f;
+            return Mathf.RoundToInt(diam);
+        }
+
+        private void UpdateCursorRadiusRing(bool show, Aircraft ac, WsoFireControl fc)
+        {
+            if (_cursorRadiusRoot == null) return;
+            bool on = show && ac != null && fc != null && fc.ActiveTargetDistKm > 0.05f &&
+                      fc.ActiveWeaponMaxKm > 0.05f && !fc.IsWinchester;
+            if (!on)
+            {
+                if (_cursorRadiusRoot.activeSelf) _cursorRadiusRoot.SetActive(false);
+                _cursorRingPx = -1;
+                return;
+            }
+            Camera cam = MainCamera();
+            if (cam == null) { if (_cursorRadiusRoot.activeSelf) _cursorRadiusRoot.SetActive(false); return; }
+            var parentRt = _cursorRadiusRoot.transform.parent as RectTransform;
+            float canvasH = parentRt != null ? parentRt.rect.height : Screen.height;
+            int px = CursorRingDiameterPx(fc.ActiveWeaponMaxKm * 1000f, fc.ActiveTargetDistKm * 1000f, cam.fieldOfView, canvasH);
+            if (px <= 0)
+            {
+                if (_cursorRadiusRoot.activeSelf) _cursorRadiusRoot.SetActive(false);
+                _cursorRingPx = -1;
+                return;
+            }
+            if (!_cursorRadiusRoot.activeSelf) _cursorRadiusRoot.SetActive(true);
+            var rt = _cursorRadiusRoot.GetComponent<RectTransform>();
+            if (rt != null && px != _cursorRingPx)
+            {
+                rt.sizeDelta = new Vector2(px, px);
+                _cursorRingPx = px;
+            }
+            if (parentRt != null)
+            {
+                // Anchor weapon-radius ring to the 3D HUD aircraft boresight, not the mouse cursor.
+                Vector3 sp = cam.WorldToScreenPoint(ac.transform.position + ac.transform.forward * 2000f);
+                if (sp.z <= 0f)
+                {
+                    if (_cursorRadiusRoot.activeSelf) _cursorRadiusRoot.SetActive(false);
+                    return;
+                }
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRt, new Vector2(sp.x, sp.y), null, out Vector2 boreLocal))
+                    rt.anchoredPosition = boreLocal;
+            }
+        }
+
+        private void BuildWorldOverlays(Transform canvasRoot)
+        {
+            _worldOverlayRoot = new GameObject("SALVO_WorldOverlays", typeof(RectTransform));
+            _worldOverlayRoot.transform.SetParent(canvasRoot, false);
+            _worldOverlayRt = _worldOverlayRoot.GetComponent<RectTransform>();
+            StretchFill(_worldOverlayRt, 0f, 0f, 0f, 0f);
+
+            Sprite cornerSp = WsoProceduralSprites.BracketCorner;
+
+            for (int i = 0; i < BracketPoolSize; i++)
+            {
+                var go = new GameObject("LockBracket_" + i, typeof(RectTransform));
+                go.transform.SetParent(_worldOverlayRoot.transform, false);
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(36f, 36f);
+
+                // Pure razor-sharp neon corner brackets (zero outlines, zero drop shadows).
+                var corners = CreateFourCornerBracket(go.transform, cornerSp, 10f, 14.5f, WsoTheme.WorldAmber);
+
+                // Single-sprite classic reticle (Ace Box / Triangle / Diamond), toggled via Settings tab.
+                var singleRet = WsoTheme.CreateImage(go.transform, "SingleReticle", WsoProceduralSprites.ReticleAceBox, WsoTheme.WorldAmber);
+                singleRet.preserveAspect = true;
+                singleRet.raycastTarget = false;
+                StretchFill(singleRet.rectTransform, 0f, 0f, 0f, 0f);
+                singleRet.gameObject.SetActive(false);
+
+                // Airy transparent icon + compact label directly beneath the bracket (ZERO fill, ZERO outline!)
+                var tagRow = new GameObject("MiniTag", typeof(RectTransform));
+                tagRow.transform.SetParent(go.transform, false);
+                var trRt = tagRow.GetComponent<RectTransform>();
+                trRt.anchorMin = new Vector2(0.5f, 0.5f);
+                trRt.anchorMax = new Vector2(0.5f, 0.5f);
+                trRt.pivot = new Vector2(0.5f, 1f);
+                trRt.anchoredPosition = new Vector2(0f, -18f);
+                trRt.sizeDelta = new Vector2(130f, 14f);
+
+                // No dark pill backing on world markers: pure neon icon + text only.
+                var symImg = WsoTheme.CreateImage(tagRow.transform, "Sym", WsoProceduralSprites.CatMissile, WsoTheme.WorldAmber);
+                symImg.preserveAspect = true;
+                symImg.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                symImg.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                symImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                symImg.rectTransform.anchoredPosition = new Vector2(0f, 0f);
+                symImg.rectTransform.sizeDelta = new Vector2(16f, 16f);
+
+                var lbl = TrackText(WsoTheme.CreateText(tagRow.transform, "Txt", "", 10.5f, WsoTheme.WorldAmber, TextAlignmentOptions.MidlineLeft, _font));
+                lbl.textWrappingMode = TextWrappingModes.NoWrap;
+                lbl.fontStyle = FontStyles.Bold;
+                lbl.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                lbl.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                lbl.rectTransform.pivot = new Vector2(0f, 0.5f);
+                lbl.rectTransform.anchoredPosition = new Vector2(0f, 0f);
+                lbl.rectTransform.sizeDelta = new Vector2(112f, 14f);
+
+                go.SetActive(false);
+                _brackets[i] = new LockBracketSlot
+                {
+                    Root = go,
+                    Rt = rt,
+                    Corners = corners,
+                    SingleReticle = singleRet,
+                    Symbol = symImg,
+                    Label = lbl,
+                    TagRow = trRt,
+                    LastColor = Color.clear,
+                    LastText = null,
+                    LastBaseLabel = null,
+                    LastReasonTag = null,
+                    LastComposedLabel = null,
+                    LastSymbol = null,
+                    TargetId = default,
+                    LastTag = null,
+                    LastIncomingText = null,
+                    LastDistTenths = -1,
+                    LastTtiSec = -1,
+                    LastPdMerged = false,
+                    HasDistCache = false
+                };
+            }
+
+            // Planned-Target Pre-Intent Marker (native hollow diamond + pure neon label, zero outline)
+            _plannedRoot = new GameObject("PlannedTargetDiamond", typeof(RectTransform));
+            _plannedRoot.transform.SetParent(_worldOverlayRoot.transform, false);
+            _plannedRt = _plannedRoot.GetComponent<RectTransform>();
+            _plannedRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _plannedRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _plannedRt.pivot = new Vector2(0.5f, 0.5f);
+            _plannedRt.sizeDelta = new Vector2(38f, 38f);
+
+            // No dark pill backing on planned marker: pure neon diamond + intent icon + text only.
+            _plannedDiamond = WsoTheme.CreateImage(_plannedRoot.transform, "Diamond", WsoProceduralSprites.PreLockDiamond, WsoTheme.WorldBlue);
+            StretchFill(_plannedDiamond.rectTransform, 0f, 0f, 0f, 0f);
+
+            _plannedIntentIcon = WsoTheme.CreateImage(_plannedRoot.transform, "IntentIcon", WsoProceduralSprites.IconActStandby, WsoTheme.WorldBlue, false);
+            _plannedIntentIcon.preserveAspect = true;
+            _plannedIntentIcon.raycastTarget = false;
+            _plannedIntentIcon.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            _plannedIntentIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            _plannedIntentIcon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(0f, -26f);
+            _plannedIntentIcon.rectTransform.sizeDelta = new Vector2(14f, 14f);
+            _plannedIntentIcon.gameObject.SetActive(false);
+
+            _plannedLabel = TrackText(WsoTheme.CreateText(_plannedRoot.transform, "Txt", "", 10.5f, WsoTheme.WorldBlue, TextAlignmentOptions.MidlineLeft, _font));
+            _plannedLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            _plannedLabel.fontStyle = FontStyles.Bold;
+            _plannedLabel.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            _plannedLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            _plannedLabel.rectTransform.pivot = new Vector2(0f, 0.5f);
+            _plannedLabel.rectTransform.anchoredPosition = new Vector2(0f, -26f);
+            _plannedLabel.rectTransform.sizeDelta = new Vector2(122f, 14f);
+
+            // Explicit "! <reason>" line above the diamond (priority zone / close threat / SAM / ...).
+            _plannedReasonLabel = TrackText(WsoTheme.CreateText(_plannedRoot.transform, "Why", "", 10f, WsoTheme.WorldAmber, TextAlignmentOptions.Center, _font));
+            _plannedReasonLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            _plannedReasonLabel.fontStyle = FontStyles.Bold;
+            _plannedReasonLabel.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            _plannedReasonLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            _plannedReasonLabel.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _plannedReasonLabel.rectTransform.anchoredPosition = new Vector2(0f, 28f);
+            _plannedReasonLabel.rectTransform.sizeDelta = new Vector2(122f, 14f);
+            _plannedReasonLabel.gameObject.SetActive(false);
+
+            _plannedRoot.SetActive(false);
+
+            // Priority Zone Beacon (pure neon, zero outline)
+            _zoneRoot = new GameObject("PriorityZoneBeacon", typeof(RectTransform));
+            _zoneRoot.transform.SetParent(_worldOverlayRoot.transform, false);
+            _zoneRt = _zoneRoot.GetComponent<RectTransform>();
+            _zoneRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _zoneRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _zoneRt.pivot = new Vector2(0.5f, 0.5f);
+            _zoneRt.sizeDelta = new Vector2(64f, 64f);
+
+            CreateFourCornerBracket(_zoneRoot.transform, cornerSp, 15f, 32f, WsoTheme.WorldAmber);
+
+            _zoneLabel = TrackText(WsoTheme.CreateText(_zoneRoot.transform, "ZoneLbl", "ZONE 0.0 km", 10.5f, WsoTheme.WorldAmber, TextAlignmentOptions.Center, _font));
+            _zoneLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            _zoneLabel.fontStyle = FontStyles.Bold;
+            _zoneLabel.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            _zoneLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            _zoneLabel.rectTransform.pivot = new Vector2(0.5f, 0f);
+            _zoneLabel.rectTransform.anchoredPosition = new Vector2(0f, 36f);
+            _zoneLabel.rectTransform.sizeDelta = new Vector2(130f, 16f);
+
+            _zoneRoot.SetActive(false);
+
+            // Spotted-target mini-dots: 7x7 pure disc, ZERO pill / shadow / outline / text / pulse.
+            Sprite spotSp = WsoProceduralSprites.Circle;
+            for (int i = 0; i < SpotDotPoolSize; i++)
+            {
+                var dot = WsoTheme.CreateImage(_worldOverlayRoot.transform, "SpotDot_" + i, spotSp, WsoTheme.WorldPhosphor, false);
+                dot.raycastTarget = false;
+                var drt = dot.rectTransform;
+                drt.anchorMin = new Vector2(0.5f, 0.5f);
+                drt.anchorMax = new Vector2(0.5f, 0.5f);
+                drt.pivot = new Vector2(0.5f, 0.5f);
+                drt.sizeDelta = new Vector2(7f, 7f);
+                drt.localScale = Vector3.one;
+                dot.gameObject.SetActive(false);
+                _spotDots[i] = dot;
+            }
+
+            _worldOverlayRoot.SetActive(false);
+        }
+
+        private void HideSpotDots()
+        {
+            for (int i = 0; i < SpotDotPoolSize; i++)
+            {
+                var dot = _spotDots[i];
+                if (dot != null && dot.gameObject.activeSelf) dot.gameObject.SetActive(false);
+            }
+        }
+
+        private void UpdateWorldOverlays(WsoFireControl fc, WsoDefense def, WsoEnergyEW ew, bool ru,
+            WsoResupply resupply = null, bool showResupply = false)
+        {
+            Camera cam = MainCamera();
+            if (cam == null)
+            {
+                for (int s = 0; s < BracketPoolSize; s++)
+                {
+                    if (_brackets[s].Root.activeSelf) _brackets[s].Root.SetActive(false);
+                    _brackets[s].TargetId = default;
+                    _brackets[s].HasDistCache = false;
+                }
+                if (_plannedRoot.activeSelf) _plannedRoot.SetActive(false);
+                if (_zoneRoot.activeSelf) _zoneRoot.SetActive(false);
+                HideSpotDots();
+                return;
+            }
+
+            _placedTagCount = 0;
+            _reqCount = 0;
+            bool laserTargetMerged = false; // Laser target already drawn on an incoming missile bracket (no overlapping duplicate)
+            int sw = Screen.width, sh = Screen.height;
+
+            // 1. Incoming Enemy Missiles Targeting YOU (highest urgency - Threat Red)
+            if (def != null && def.IncomingThreats != null)
+            {
+                var inc = def.IncomingThreats;
+                for (int i = 0; i < inc.Count && _reqCount < BracketPoolSize; i++)
+                {
+                    var th = inc[i];
+                    if (th.Missile == null || th.Missile.disabled) continue;
+                    if (!TryProjectToCanvas(cam, th.Missile.transform.position, sw, sh, out Vector2 pt)) continue;
+
+                    int d10 = Mathf.RoundToInt(th.DistMeters * 0.01f);
+                    int ttiSec = th.Tti <= 15f ? Mathf.Clamp(Mathf.RoundToInt(th.Tti), 0, 999) : -1;
+                    bool isLaserTarget = ew != null && ew.LaserActive && ew.LaserTargetRef == th.Missile;
+                    if (isLaserTarget) laserTargetMerged = true;
+
+                    AddMarkerReq(pt, th.Missile.persistentID, WsoTheme.WorldCrimson,
+                        WsoProceduralSprites.IconAlert, null, true, true, d10, ttiSec, isLaserTarget, th.Tag);
+                }
+            }
+
+            // 2. Laser Point-Defense Intercept target (Original Nuclear Option Green)
+            // Skip when the laser target is already an incoming bracket ([PD] suffix) or already
+            // engaged (section 3 draws its checkmark + weapon count - do not preempt it).
+            if (ew != null && ew.LaserActive && ew.LaserTargetRef != null && !ew.LaserTargetRef.disabled &&
+                !laserTargetMerged && !IsAlreadyEngaged(fc, ew.LaserTargetRef) && _reqCount < BracketPoolSize)
+            {
+                if (TryProjectToCanvas(cam, ew.LaserTargetRef.transform.position, sw, sh, out Vector2 pt))
+                    AddMarkerReq(pt, ew.LaserTargetRef.persistentID, WsoTheme.WorldPhosphor,
+                        WsoProceduralSprites.IconLaser, string.Empty, false, false, 0, -1, false, null);
+            }
+
+            // 3. Active Player Fire Control Engagements (Checkmark = missile already inbound,
+            //    Laser = designating, Gun = held Winchester gun target). Placed before jam links
+            //    so an engaged target always shows its missile-inbound checkmark.
+            if (fc != null && fc.ActiveEngagements != null)
+            {
+                var eng = fc.ActiveEngagements;
+                for (int i = 0; i < eng.Count && _reqCount < BracketPoolSize; i++)
+                {
+                    var item = eng[i];
+                    if (item.Target == null || item.Target.disabled) continue;
+                    if (!TryProjectToCanvas(cam, item.Target.transform.position, sw, sh, out Vector2 pt)) continue;
+
+                    int n = Mathf.Clamp(item.InboundCount, 0, 32);
+                    string reasonTag = item.Reason != PriorityReason.None ? PriorityReasonText.BracketTag(ru, item.Reason) : null;
+                    string emptyTag = string.IsNullOrEmpty(reasonTag) && fc.IsUnitEmptyEnemy(item.Target) ? EmptyEnemyTag(ru) : null;
+                    if (item.IsGunTarget)
+                    {
+                        // Reason-first; the low-value "trash" note shows only when the target has
+                        // no priority reason, so the bracket and the planned marker always agree.
+                        string gunTag = !string.IsNullOrEmpty(reasonTag)
+                            ? reasonTag
+                            : (!string.IsNullOrEmpty(emptyTag)
+                                ? emptyTag
+                                : (item.LowValue ? PriorityReasonText.LowValueTag(ru) : null));
+                        AddMarkerReq(pt, item.Target.persistentID, WsoTheme.WorldAmber,
+                            WsoProceduralSprites.IconGun, "GUN", true, false, 0, -1, false, null, gunTag);
+                    }
+                    else if (n > 0)
+                    {
+                        // Checkmark = a missile is already flying at this target. Never re-target it
+                        // while that missile is still inbound.
+                        Color cCol = item.IsLaser ? WsoTheme.WorldPhosphor : (item.IsAam ? WsoTheme.WorldBlue : WsoTheme.WorldAmber);
+                        string chkTag = item.WeaponShort ?? "";
+                        AddMarkerReq(pt, item.Target.persistentID, cCol,
+                            WsoProceduralSprites.IconCheck, chkTag, !string.IsNullOrEmpty(chkTag), false, 0, -1, false, null,
+                            !string.IsNullOrEmpty(reasonTag) ? reasonTag : emptyTag);
+                    }
+                    else if (item.HasLaserLock)
+                    {
+                        // Laser designator is painting the target; missile not launched yet.
+                        AddMarkerReq(pt, item.Target.persistentID, WsoTheme.WorldPhosphor,
+                            WsoProceduralSprites.IconLaser, string.Empty, false, false, 0, -1, false, null,
+                            !string.IsNullOrEmpty(reasonTag) ? reasonTag : emptyTag);
+                    }
+                }
+            }
+
+            // 4. Offensive EW Jam Links (EW Purple): icon-only unless actively jamming a SARH/ARH seeker.
+            if (ew != null && ew.ActiveJamLinks != null)
+            {
+                var links = ew.ActiveJamLinks;
+                for (int i = 0; i < links.Count && _reqCount < BracketPoolSize; i++)
+                {
+                    var lk = links[i];
+                    var u = lk.Target;
+                    if (u == null || u.disabled) continue;
+                    if (!TryProjectToCanvas(cam, u.transform.position, sw, sh, out Vector2 pt)) continue;
+
+                    bool activeThreat = lk.IsSarhSource || lk.IsArh;
+                    string jTag = activeThreat ? (lk.IsSarhSource ? SarhTag : ArhTag) : string.Empty;
+                    string jamReason = null;
+                    if (fc != null && fc.PlannedIntent.Target == u && fc.PlannedIntent.Reason != PriorityReason.None)
+                        jamReason = PriorityReasonText.BracketTag(ru, fc.PlannedIntent.Reason);
+                    AddMarkerReq(pt, u.persistentID, WsoTheme.WorldViolet,
+                        WsoProceduralSprites.IconJamWave, jTag, activeThreat, false, 0, -1, false, null, jamReason);
+                }
+            }
+
+            // 4b. Allied Resupply Markers (strictly capped: only top 4 priority allies on screen).
+            if (showResupply && resupply != null && resupply.UnitsNeedingSupply != null)
+            {
+                var needList = resupply.UnitsNeedingSupply;
+                int maxResupply = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, 8);
+                int drawn = 0;
+                for (int i = 0; i < needList.Count && drawn < maxResupply && _reqCount < BracketPoolSize; i++)
+                {
+                    var info = needList[i];
+                    if (info.Unit == null || info.Unit.disabled) continue;
+                    if (!TryProjectToCanvas(cam, info.Unit.transform.position, sw, sh, out Vector2 rPt)) continue;
+                    int pct = Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100);
+                    string rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[pct];
+                    AddMarkerReq(rPt, info.Unit.persistentID, WsoTheme.WorldBlue,
+                        WsoProceduralSprites.CatLogistics, rLabel, true, false, 0, -1, false, null);
+                    drawn++;
+                }
+            }
+
+            // Observed-only mini-dots above native enemy icons (fc.SpottedEnemies is strictly LiveTracked).
+            int spotUsed = 0;
+            if (fc != null && fc.SpottedEnemies != null)
+            {
+                var spotted = fc.SpottedEnemies;
+                PlannedIntentView plannedView = fc.PlannedIntent;
+                Unit plannedTarget = plannedView.Target;
+                PersistentID plannedPid = plannedTarget != null ? plannedTarget.persistentID : default;
+                bool hasPlanned = plannedTarget != null;
+                for (int i = 0; i < spotted.Count && spotUsed < SpotDotPoolSize; i++)
+                {
+                    Unit su = spotted[i];
+                    if (su == null || su.disabled) continue;
+                    PersistentID sid = su.persistentID;
+                    if (hasPlanned && sid == plannedPid) continue;
+                    bool hasBracket = false;
+                    for (int r = 0; r < _reqCount; r++)
+                    {
+                        if (_markerReqs[r].TargetId == sid) { hasBracket = true; break; }
+                    }
+                    if (hasBracket) continue;
+                    if (!TryProjectToCanvas(cam, su.transform.position, sw, sh, out Vector2 pt)) continue;
+                    Image dot = _spotDots[spotUsed];
+                    if (dot == null) continue;
+                    if (!dot.gameObject.activeSelf) dot.gameObject.SetActive(true);
+                    dot.rectTransform.anchoredPosition = pt + new Vector2(0f, 16f);
+                    dot.rectTransform.localScale = Vector3.one;
+                    dot.color = fc.IsUnitEmptyEnemy(su)
+                        ? new Color(WsoTheme.TextMuted.r, WsoTheme.TextMuted.g, WsoTheme.TextMuted.b, 0.45f)
+                        : new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.72f);
+                    spotUsed++;
+                }
+            }
+            for (int i = spotUsed; i < SpotDotPoolSize; i++)
+            {
+                var dot = _spotDots[i];
+                if (dot != null && dot.gameObject.activeSelf) dot.gameObject.SetActive(false);
+            }
+
+            // Stable PersistentID slot binding (zero slot-churn flicker).
+            // Pass 1: keep every req on the slot already locked to its target.
+            for (int s = 0; s < BracketPoolSize; s++) _slotUsed[s] = false;
+            for (int r = 0; r < _reqCount; r++)
+            {
+                _reqAssigned[r] = false;
+                _reqToSlot[r] = -1;
+            }
+            for (int r = 0; r < _reqCount; r++)
+            {
+                for (int s = 0; s < BracketPoolSize; s++)
+                {
+                    if (_slotUsed[s] || !_brackets[s].Root.activeSelf || _brackets[s].TargetId != _markerReqs[r].TargetId) continue;
+                    _reqToSlot[r] = s;
+                    _slotUsed[s] = true;
+                    _reqAssigned[r] = true;
+                    break;
+                }
+            }
+
+            // Pass 2: any remaining req takes the first free slot.
+            for (int r = 0; r < _reqCount; r++)
+            {
+                if (_reqAssigned[r]) continue;
+                for (int s = 0; s < BracketPoolSize; s++)
+                {
+                    if (_slotUsed[s]) continue;
+                    _reqToSlot[r] = s;
+                    _slotUsed[s] = true;
+                    _reqAssigned[r] = true;
+                    break;
+                }
+            }
+
+            for (int r = 0; r < _reqCount; r++)
+            {
+                if (!_reqAssigned[r]) continue;
+                ref var req = ref _markerReqs[r];
+                int slotIdx = _reqToSlot[r];
+
+                if (req.HasLabel || !string.IsNullOrEmpty(req.ReasonTag)) SeparateTag(req.Pt);
+                else _pendingTagOffsetY = 0f;
+
+                string label = req.Label;
+                if (req.IsIncoming)
+                    label = IncomingLabel(slotIdx, in req);
+
+                SetBracketSlot(slotIdx, req.Pt, req.TargetId, req.Col, req.Symbol, label, req.ReasonTag);
+            }
+
+            // Recycle every slot that this frame's reqs did not claim.
+            for (int s = 0; s < BracketPoolSize; s++)
+            {
+                if (_slotUsed[s]) continue;
+                if (_brackets[s].Root.activeSelf) _brackets[s].Root.SetActive(false);
+                _brackets[s].TargetId = default;
+                _brackets[s].HasDistCache = false;
+                _brackets[s].LastIncomingText = null;
+            }
+
+            // 5. Planned-Target Pre-Intent Marker (only if not already covered by an active bracket)
+            if (fc != null && fc.PlannedIntent.Target != null && !fc.PlannedIntent.Target.disabled)
+            {
+                PlannedIntentView pi = fc.PlannedIntent;
+                PersistentID pid = pi.Target.persistentID;
+                bool alreadyShown = false;
+                for (int s = 0; s < BracketPoolSize; s++)
+                {
+                    if (_slotUsed[s] && _brackets[s].TargetId == pid)
+                    {
+                        alreadyShown = true;
+                        break;
+                    }
+                }
+
+                if (!alreadyShown)
+                {
+                    bool onScreen = TryProjectToCanvas(cam, pi.Target.transform.position, sw, sh, out Vector2 pPt);
+                    if (!onScreen)
+                    {
+                        // Off-screen pre-intent: clamp to the actual logical canvas rect so ultrawide/4:3
+                        // never clip or float inward, and guard NaN/Inf/zero-vector behind camera.
+                        Rect wr = _worldOverlayRt != null ? _worldOverlayRt.rect : new Rect(-960f, -540f, 1920f, 1080f);
+                        float edgeX = Mathf.Max(100f, wr.width * 0.5f - 96f);
+                        float edgeY = Mathf.Max(80f, wr.height * 0.5f - 72f);
+                        Vector3 sp = cam.WorldToScreenPoint(pi.Target.transform.position);
+                        if (float.IsNaN(sp.x) || float.IsInfinity(sp.x) || float.IsNaN(sp.y) || float.IsInfinity(sp.y) || float.IsNaN(sp.z) || float.IsInfinity(sp.z))
+                        {
+                            pPt = new Vector2(0f, -edgeY);
+                        }
+                        else
+                        {
+                            bool behind = sp.z < 0f;
+                            if (behind)
+                            {
+                                sp.x = sw - sp.x;
+                                sp.y = sh - sp.y;
+                            }
+                            float dx = sp.x - sw * 0.5f;
+                            float dy = sp.y - sh * 0.5f;
+                            if (Mathf.Abs(dx) < 0.001f && Mathf.Abs(dy) < 0.001f)
+                            {
+                                pPt = new Vector2(0f, behind ? -edgeY : 0f);
+                            }
+                            else
+                            {
+                                float sx = Mathf.Abs(dx) > 0.0001f ? edgeX / Mathf.Abs(dx) : float.MaxValue;
+                                float sy = Mathf.Abs(dy) > 0.0001f ? edgeY / Mathf.Abs(dy) : float.MaxValue;
+                                float s = Mathf.Min(sx, sy);
+                                if (s == float.MaxValue) s = 0f;
+                                pPt = new Vector2(Mathf.Clamp(dx * s, -edgeX, edgeX), Mathf.Clamp(dy * s, -edgeY, edgeY));
+                            }
+                        }
+                    }
+
+                    if (!_plannedRoot.activeSelf) _plannedRoot.SetActive(true);
+                    _plannedRt.anchoredPosition = pPt;
+                    // Static marker: no acquire zoom, no breathing pulse ("ближе-дальше").
+                    _plannedRt.localScale = Vector3.one;
+
+                    string act = pi.ActionShort ?? string.Empty;
+                    string wpn = pi.WeaponCode ?? string.Empty;
+                    WsoIntentIcon pIcon = pi.IntentIcon;
+                    bool ready = act.StartsWith("CCIP", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(act, "FIRING", StringComparison.OrdinalIgnoreCase);
+                    bool turning = act.StartsWith("ALIGN", StringComparison.OrdinalIgnoreCase) ||
+                                   act.StartsWith("TURN", StringComparison.OrdinalIgnoreCase) ||
+                                   act.StartsWith("CLIMB", StringComparison.OrdinalIgnoreCase);
+                    Color pCol = ready ? WsoTheme.WorldPhosphor : (turning ? WsoTheme.WorldAmber : WsoTheme.WorldBlue);
+
+                    if (_plannedLastColor != pCol)
+                    {
+                        _plannedLastColor = pCol;
+                        _plannedDiamond.color = pCol;
+                        _plannedIntentIcon.color = pCol;
+                        _plannedLabel.color = pCol;
+                    }
+
+                    if (_plannedLastIntentIcon != pIcon ||
+                        !string.Equals(_plannedLastWpnCode, wpn, StringComparison.Ordinal) ||
+                        !string.Equals(_plannedLastAction, act, StringComparison.Ordinal))
+                    {
+                        _plannedLastIntentIcon = pIcon;
+                        _plannedLastWpnCode = wpn;
+                        _plannedLastAction = act;
+                        string txt;
+                        if (wpn.Length > 0 && act.Length > 0)
+                            txt = wpn + " " + act;
+                        else if (wpn.Length > 0)
+                            txt = wpn;
+                        else if (act.Length > 0)
+                            txt = act;
+                        else
+                            txt = string.Empty;
+
+                        _plannedLabel.text = txt;
+                        bool hasIcon = pIcon != WsoIntentIcon.None;
+                        bool hasTxt = txt.Length > 0;
+                        if (_plannedIntentIcon.gameObject.activeSelf != hasIcon)
+                            _plannedIntentIcon.gameObject.SetActive(hasIcon);
+                        if (_plannedLabel.gameObject.activeSelf != hasTxt)
+                            _plannedLabel.gameObject.SetActive(hasTxt);
+                        if (hasIcon)
+                            _plannedIntentIcon.sprite = WsoProceduralSprites.GetIntentIcon(pIcon);
+
+                        if (hasIcon && hasTxt)
+                        {
+                            float tw = Mathf.Min(140f, _plannedLabel.preferredWidth);
+                            float totalW = 16f + 3f + tw;
+                            float leftX = -totalW * 0.5f;
+                            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(leftX + 8f, -30f);
+                            _plannedLabel.rectTransform.anchoredPosition = new Vector2(leftX + 19f, -30f);
+                        }
+                        else if (hasIcon)
+                        {
+                            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(0f, -30f);
+                        }
+                        else if (hasTxt)
+                        {
+                            float tw = Mathf.Min(140f, _plannedLabel.preferredWidth);
+                            _plannedLabel.rectTransform.anchoredPosition = new Vector2(-tw * 0.5f, -30f);
+                        }
+                    }
+
+                    // Explicit "! <reason>" line above the diamond (zero alloc: dirty-checked).
+                    // Empty-enemy cue shows when no priority reason overrides it; low-value note is fallback.
+                    bool plannedEmpty = fc.IsUnitEmptyEnemy(pi.Target);
+                    if (_plannedLastReason != pi.Reason || _plannedLastLowValue != pi.LowValue ||
+                        _plannedLastReasonRu != ru || _plannedLastEmpty != plannedEmpty)
+                    {
+                        _plannedLastReason = pi.Reason;
+                        _plannedLastLowValue = pi.LowValue;
+                        _plannedLastReasonRu = ru;
+                        _plannedLastEmpty = plannedEmpty;
+                        bool hasReason = pi.Reason != PriorityReason.None;
+                        bool showEmpty = !hasReason && plannedEmpty;
+                        bool showLow = !hasReason && !showEmpty && pi.LowValue;
+                        bool show = hasReason || showEmpty || showLow;
+                        if (_plannedReasonLabel.gameObject.activeSelf != show)
+                            _plannedReasonLabel.gameObject.SetActive(show);
+                        if (show)
+                        {
+                            _plannedReasonLabel.text = hasReason
+                                ? "! " + PriorityReasonText.Short(ru, pi.Reason)
+                                : (showEmpty ? EmptyEnemyTag(ru) : PriorityReasonText.LowValueTag(ru));
+                            _plannedReasonLabel.color = (pi.Reason == PriorityReason.Incoming || pi.Reason == PriorityReason.Urgent)
+                                ? WsoTheme.WorldCrimson : WsoTheme.WorldAmber;
+                            float rw = Mathf.Min(150f, _plannedReasonLabel.preferredWidth);
+                            _plannedReasonLabel.rectTransform.sizeDelta = new Vector2(rw + 4f, 16f);
+                        }
+                    }
+                }
+                else if (_plannedRoot.activeSelf)
+                {
+                    _plannedRoot.SetActive(false);
+                }
+            }
+            else if (_plannedRoot.activeSelf)
+            {
+                _plannedRoot.SetActive(false);
+            }
+
+            // 6. Priority Zone Beacon
+            if (fc != null && fc.HasPriorityZone)
+            {
+                Vector3 zoneWorld = fc.PriorityZonePos.AsVector3() + Datum.originPosition;
+                if (TryProjectToCanvas(cam, zoneWorld, sw, sh, out Vector2 zPt))
+                {
+                    if (!_zoneRoot.activeSelf) _zoneRoot.SetActive(true);
+                    _zoneRt.anchoredPosition = zPt;
+                    // Radius is the missing information (the beacon position already shows where it is).
+                    int tenthKm = Mathf.RoundToInt(fc.PriorityZoneRadius * 0.01f);
+                    if (tenthKm != _lastZoneTenthKm || ru != _lastZoneRu)
+                    {
+                        _lastZoneTenthKm = tenthKm;
+                        _lastZoneRu = ru;
+                        _zoneLabel.text = (ru ? "\u0417\u041E\u041D\u0410 " : "ZONE ") + WsoTheme.FmtKm(fc.PriorityZoneRadius * 0.001f) + (ru ? " \u043A\u043C \u00B7 x2.0" : " km \u00B7 x2.0");
+                    }
+                }
+                else if (_zoneRoot.activeSelf)
+                {
+                    _zoneRoot.SetActive(false);
+                }
+            }
+            else if (_zoneRoot.activeSelf)
+            {
+                _zoneRoot.SetActive(false);
+            }
+        }
+
+        private void AddMarkerReq(
+            Vector2 pt, PersistentID targetId, Color col, Sprite symbol, string label,
+            bool hasLabel, bool isIncoming, int distTenths, int ttiSec, bool pdMerged, string rawTag, string reasonTag = null)
+        {
+            if (_reqCount >= BracketPoolSize) return;
+            for (int i = 0; i < _reqCount; i++)
+            {
+                if (_markerReqs[i].TargetId == targetId) return;
+            }
+            ref var r = ref _markerReqs[_reqCount++];
+            r.Pt = pt;
+            r.TargetId = targetId;
+            r.Col = col;
+            r.Symbol = symbol;
+            r.Label = label;
+            r.HasLabel = hasLabel;
+            r.IsIncoming = isIncoming;
+            r.DistTenths = distTenths;
+            r.TtiSec = ttiSec;
+            r.PdMerged = pdMerged;
+            r.RawTag = rawTag;
+            r.ReasonTag = reasonTag;
+        }
+
+        // Zero-GC incoming label cache: compare primitive fields instead of allocating a composed key.
+        private string IncomingLabel(int slotIdx, in WorldMarkerReq req)
+        {
+            ref var b = ref _brackets[slotIdx];
+            if (b.HasDistCache &&
+                b.LastDistTenths == req.DistTenths &&
+                b.LastTtiSec == req.TtiSec &&
+                b.LastPdMerged == req.PdMerged &&
+                string.Equals(b.LastTag, req.RawTag, StringComparison.Ordinal) &&
+                b.LastIncomingText != null)
+            {
+                return b.LastIncomingText;
+            }
+
+            // Ultra-short high-value cue: seconds when the hit is near, else range.
+            string label = req.TtiSec >= 0
+                ? SecStrings[req.TtiSec]
+                : (req.DistTenths >= 0 && req.DistTenths < RangeKStrings.Length
+                    ? RangeKStrings[req.DistTenths]
+                    : (WsoTheme.FmtKm(Mathf.Max(0, req.DistTenths) * 0.1f) + "k"));
+            if (req.PdMerged) label += " PD";
+
+            b.LastTag = req.RawTag;
+            b.LastDistTenths = req.DistTenths;
+            b.LastTtiSec = req.TtiSec;
+            b.LastPdMerged = req.PdMerged;
+            b.HasDistCache = true;
+            b.LastIncomingText = label;
+            return label;
+        }
+
+        private void SetBracketSlot(int idx, Vector2 localPt, PersistentID targetId, Color col, Sprite symbol, string label, string reasonTag)
+        {
+            ref var slot = ref _brackets[idx];
+            if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            slot.TargetId = targetId;
+            if ((slot.Rt.anchoredPosition - localPt).sqrMagnitude > 0.25f)
+                slot.Rt.anchoredPosition = localPt;
+            // Static marker: always unit scale, no acquire zoom, no breathing pulse.
+            if (slot.Rt.localScale != Vector3.one) slot.Rt.localScale = Vector3.one;
+            if (slot.TagRow != null)
+            {
+                Vector2 tagPos = new Vector2(0f, -21f + _pendingTagOffsetY);
+                if ((slot.TagRow.anchoredPosition - tagPos).sqrMagnitude > 0.25f)
+                    slot.TagRow.anchoredPosition = tagPos;
+            }
+
+            if (slot.LastColor != col)
+            {
+                slot.LastColor = col;
+                for (int c = 0; c < 4; c++) slot.Corners[c].color = col;
+                if (slot.SingleReticle != null) slot.SingleReticle.color = col;
+                slot.Symbol.color = col;
+                slot.Label.color = col;
+            }
+
+            if (_appliedReticleStyle != ReticleStyle)
+            {
+                _appliedReticleStyle = ReticleStyle;
+                Sprite retSp = ReticleStyle == MarkerReticleStyle.AceBox ? WsoProceduralSprites.ReticleAceBox
+                    : (ReticleStyle == MarkerReticleStyle.Triangle ? WsoProceduralSprites.ReticleTriangle
+                    : (ReticleStyle == MarkerReticleStyle.Diamond ? WsoProceduralSprites.ReticleDiamond : null));
+                bool useSingle = retSp != null;
+                for (int s = 0; s < BracketPoolSize; s++)
+                {
+                    if (_brackets[s].Corners != null)
+                        for (int c = 0; c < 4; c++)
+                            _brackets[s].Corners[c].gameObject.SetActive(!useSingle);
+                    if (_brackets[s].SingleReticle != null)
+                    {
+                        _brackets[s].SingleReticle.gameObject.SetActive(useSingle);
+                        if (useSingle) _brackets[s].SingleReticle.sprite = retSp;
+                    }
+                }
+            }
+
+            if (slot.LastSymbol != symbol)
+            {
+                slot.LastSymbol = symbol;
+                slot.Symbol.sprite = symbol;
+            }
+
+            // Compose "label !REASON" only when either part changes (zero per-frame allocations).
+            string baseLabel = label;
+            bool hasReason = !string.IsNullOrEmpty(reasonTag);
+            if (!string.Equals(slot.LastBaseLabel, baseLabel, StringComparison.Ordinal) ||
+                !string.Equals(slot.LastReasonTag, reasonTag, StringComparison.Ordinal))
+            {
+                slot.LastBaseLabel = baseLabel;
+                slot.LastReasonTag = reasonTag;
+                // Reason first so a truncated tag can never hide the "! <why>" marker.
+                if (!hasReason) slot.LastComposedLabel = baseLabel;
+                else if (string.IsNullOrEmpty(baseLabel)) slot.LastComposedLabel = reasonTag;
+                else slot.LastComposedLabel = reasonTag + " " + baseLabel;
+            }
+            string composedLabel = slot.LastComposedLabel;
+            if (!string.Equals(slot.LastText, composedLabel, StringComparison.Ordinal))
+            {
+                slot.LastText = composedLabel;
+                slot.Label.text = composedLabel;
+
+                bool hasLabel = !string.IsNullOrEmpty(composedLabel);
+                if (slot.Label.gameObject.activeSelf != hasLabel) slot.Label.gameObject.SetActive(hasLabel);
+
+                if (hasLabel)
+                {
+                    // Re-center icon + text pair inside MiniTag only when text actually changes (zero GC).
+                    float tw = Mathf.Min(132f, slot.Label.preferredWidth);
+                    float totalW = 19f + 3f + tw;
+                    float leftX = -totalW * 0.5f;
+                    slot.Symbol.rectTransform.anchoredPosition = new Vector2(leftX + 9.5f, 0f);
+                    slot.Label.rectTransform.anchoredPosition = new Vector2(leftX + 22f, 0f);
+                }
+                else
+                {
+                    // Icon-only marker: symbol perfectly centered, no pill, no label.
+                    slot.Symbol.rectTransform.anchoredPosition = Vector2.zero;
+                }
+            }
+        }
+
+        private const string EmptyTagRu = "\u0412\u0420\u0410\u0413 \u041F\u0423\u0421\u0422";
+        private const string EmptyTagEn = "TGT EMPTY";
+
+        private static string EmptyEnemyTag(bool ru) => ru ? EmptyTagRu : EmptyTagEn;
+
+        // Pre-built resupply label fragments: zero per-frame string allocation.
+        private static readonly string[] RuAmmoTagStrings = BuildPercentTagStrings("\u0411\u041A ");
+        private static readonly string[] EnAmmoTagStrings = BuildPercentTagStrings("AMMO ");
+
+        private static string[] BuildPercentTagStrings(string prefix)
+        {
+            var arr = new string[101];
+            for (int i = 0; i <= 100; i++)
+                arr[i] = prefix + i + "%";
+            return arr;
+        }
+
+        private static bool IsAlreadyEngaged(WsoFireControl fc, Unit target)
+        {
+            if (fc == null || target == null || fc.ActiveEngagements == null) return false;
+            var list = fc.ActiveEngagements;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Target == target) return true;
+            return false;
+        }
+    }
+}

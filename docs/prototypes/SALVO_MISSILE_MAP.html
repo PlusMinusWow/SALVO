@@ -1,0 +1,108 @@
+<div id="mp">
+  <svg id="map" viewBox="0 0 720 430" role="img" aria-label="Схема перехвата ракет сверху">
+    <defs>
+      <marker id="arR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e05c5c"/></marker>
+      <marker id="arA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f0b64a"/></marker>
+      <marker id="arB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#47b0ff"/></marker>
+      <marker id="arV" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c77fe8"/></marker>
+      <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#4fd6e0" stop-opacity=".22"/><stop offset="100%" stop-color="#4fd6e0" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect x="0" y="0" width="720" height="430" rx="10" fill="#090d12"/>
+    <g stroke="#1b2a36" stroke-width="1">
+      <path d="M0,86 H720 M0,172 H720 M0,258 H720 M0,344 H720" opacity=".6"/>
+      <path d="M120,0 V430 M240,0 V430 M360,0 V430 M480,0 V430 M600,0 V430" opacity=".6"/>
+    </g>
+
+    <!-- envelopes around me -->
+    <circle cx="330" cy="210" r="150" fill="none" stroke="#c77fe8" stroke-width="1.2" stroke-dasharray="5 6" opacity=".7"/>
+    <circle cx="330" cy="210" r="84" fill="none" stroke="#f0b64a" stroke-width="1.6" opacity=".9"/>
+    <circle cx="330" cy="210" r="8" fill="#4fd6e0" opacity=".9"/>
+    <circle cx="330" cy="210" r="60" fill="url(#glow)"/>
+
+    <!-- me -->
+    <g transform="translate(330 210)">
+      <path d="M0,-16 L7,12 L0,7 L-7,12 Z" fill="#e8eef4"/>
+    </g>
+    <text x="330" y="192" fill="#e8eef4" font-size="12" font-family="Segoe UI" text-anchor="middle" font-weight="600">ВЫ</text>
+    <text x="330" y="322" fill="#f0b64a" font-size="11" font-family="Segoe UI" text-anchor="middle">в меня · до 12 км</text>
+    <text x="330" y="382" fill="#c77fe8" font-size="11" font-family="Segoe UI" text-anchor="middle">площадь/союзники · до 20 км</text>
+
+    <!-- base -->
+    <g transform="translate(560 320)">
+      <rect x="-14" y="-10" width="28" height="20" rx="3" fill="none" stroke="#7fdc8a" stroke-width="1.6"/>
+      <path d="M-14,10 L14,10" stroke="#7fdc8a" stroke-width="1.6"/>
+    </g>
+    <text x="560" y="352" fill="#7fdc8a" font-size="11" font-family="Segoe UI" text-anchor="middle">БАЗА</text>
+    <circle cx="560" cy="320" r="52" fill="none" stroke="#c77fe8" stroke-width="1" stroke-dasharray="2 5" opacity=".8"/>
+    <text x="560" y="288" fill="#c77fe8" font-size="10" font-family="Segoe UI" text-anchor="middle">зона приоритета</text>
+
+    <!-- incoming 1: at me -->
+    <line x1="70" y1="60" x2="312" y2="196" stroke="#e05c5c" stroke-width="2" marker-end="url(#arR)"/>
+    <text x="86" y="52" fill="#e05c5c" font-size="11" font-family="Segoe UI">в МЕНЯ · ×1.6</text>
+
+    <!-- incoming 2: nuke at base -->
+    <line x1="650" y1="70" x2="572" y2="300" stroke="#f0b64a" stroke-width="2.4" marker-end="url(#arA)"/>
+    <text x="650" y="58" fill="#f0b64a" font-size="11" font-family="Segoe UI" text-anchor="middle">ЯДЕРНАЯ В БАЗУ · ×1.8</text>
+    <text x="650" y="72" fill="#f0b64a" font-size="10" font-family="Segoe UI" text-anchor="middle" opacity=".85">тратим всё</text>
+
+    <!-- incoming 3: ally -->
+    <line x1="36" y1="350" x2="210" y2="270" stroke="#47b0ff" stroke-width="1.8" marker-end="url(#arB)"/>
+    <text x="30" y="376" fill="#47b0ff" font-size="11" font-family="Segoe UI">в СОЮЗНИКА · ×1.0</text>
+
+    <!-- already engaged -->
+    <g transform="translate(640 200)">
+      <circle r="9" fill="none" stroke="#5f6f80" stroke-width="1.4"/>
+      <path d="M-4,0 L-1,3 L5,-4" fill="none" stroke="#5f6f80" stroke-width="1.8"/>
+    </g>
+    <text x="640" y="182" fill="#5f6f80" font-size="10" font-family="Segoe UI" text-anchor="middle">уже обстреляна</text>
+    <text x="640" y="226" fill="#5f6f80" font-size="10" font-family="Segoe UI" text-anchor="middle">→ пропуск</text>
+
+    <!-- ECM handled -->
+    <line x1="120" y1="140" x2="240" y2="184" stroke="#c77fe8" stroke-width="1.6" marker-end="url(#arV)" opacity=".9"/>
+    <text x="96" y="132" fill="#c77fe8" font-size="11" font-family="Segoe UI">ECM/notch держит · ×0.22</text>
+
+    <!-- hit once -->
+    <g transform="translate(470 120)">
+      <circle r="9" fill="none" stroke="#7fdc8a" stroke-width="1.4"/>
+      <path d="M-4,0 L-1,3 L5,-4" fill="none" stroke="#7fdc8a" stroke-width="1.8"/>
+    </g>
+    <text x="470" y="102" fill="#7fdc8a" font-size="10" font-family="Segoe UI" text-anchor="middle">уже подбита нами</text>
+    <text x="470" y="146" fill="#7fdc8a" font-size="10" font-family="Segoe UI" text-anchor="middle">→ вторую не тратим</text>
+
+    <text x="16" y="418" fill="#5f6f80" font-size="10" font-family="Segoe UI">радиусы условные; числа реальные: 80% дальности твоей AAM, но не больше 12 км по себе и 20 км по площади</text>
+  </svg>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>Порядок решения</h3>
+      <ol>
+        <li>Реальная угроза? (не падает, не потеряла цель, сближается)</li>
+        <li>Режим: <b>SelfOnly</b> / <b>Allies+Self</b> / <b>Off</b> (плитка в «Защита и ИИ»)</li>
+        <li>В меня → сразу; иначе площадь/союзник → нужен запас (кроме ядерной/крылатой)</li>
+        <li>Уже обстреляна или подбита нами → пропуск</li>
+        <li>Счёт: в меня ×1.6 · крупная ×1.8 · ECM держит ×0.22</li>
+      </ol>
+    </div>
+    <div class="panel">
+      <h3>Легенда</h3>
+      <div class="lg"><i style="background:#f0b64a"></i>жёлтое кольцо — оборона себя</div>
+      <div class="lg"><i style="background:#c77fe8"></i>фиолетовый пунктир — оборона площади/союзников</div>
+      <div class="lg"><i style="background:#e05c5c"></i>красная стрелка — ракета в вас</div>
+      <div class="lg"><i style="background:#f0b64a"></i>жёлтая толстая — ядерная/крылатая</div>
+      <div class="lg"><i style="background:#47b0ff"></i>синяя — в союзника</div>
+      <div class="lg"><i style="background:#7fdc8a"></i>галочка — уже подбита нами / обстреляна</div>
+    </div>
+  </div>
+</div>
+<style>
+  #mp { display: flex; flex-direction: column; gap: 10px; font: inherit; }
+  #mp svg { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--border); }
+  #mp .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { #mp .cols { grid-template-columns: 1fr; } }
+  #mp .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; color: var(--card-foreground); font-size: .88em; }
+  #mp .panel h3 { margin: 0 0 6px; font-size: .92em; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
+  #mp .panel ol { margin: 0; padding-left: 18px; }
+  #mp .panel li { margin: 0 0 4px; }
+  #mp .lg { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
+  #mp .lg i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; }
+</style>

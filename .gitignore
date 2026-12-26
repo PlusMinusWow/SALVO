@@ -1,0 +1,30 @@
+﻿# Build outputs
+bin/
+obj/
+
+# Visual Studio / Rider / IDE
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Compiled binaries & debug symbols
+*.dll
+*.pdb
+
+# Temp & backup files
+*.tmp
+*.bak
+
+# Diagnostic triggers, dumps & captures
+game_encyclopedia.txt
+*.png
+*.jpg
+!docs/media/*.jpg
+
+# Local player telemetry, logs & adaptive profiles
+salvo_*.txt
+wso_*.txt
+*.log
+*.csv

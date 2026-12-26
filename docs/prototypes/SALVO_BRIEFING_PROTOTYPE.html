@@ -1,0 +1,551 @@
+<div id="app">
+  <div class="tabs" id="tabs"></div>
+  <canvas id="cv"></canvas>
+  <div class="timeline" id="tl"></div>
+  <div class="cols">
+    <div class="panel" id="why"></div>
+    <div class="panel" id="rules"></div>
+  </div>
+  <div class="legend" id="legend"></div>
+  <div class="hint">Тяни мышью — облёт сцены · колесо — зум · клик по сцене — пауза</div>
+</div>
+<style>
+  #app{display:flex;flex-direction:column;gap:8px;font:inherit}
+  #app .tabs{display:flex;flex-wrap:wrap;gap:6px}
+  #app .tabs button{font:inherit;font-size:.85em;color:var(--muted-foreground);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:5px 10px;cursor:pointer}
+  #app .tabs button.on{color:var(--primary);border-color:var(--primary);font-weight:600}
+  #app canvas{width:100%;height:420px;display:block;border-radius:10px;background:#090d12;border:1px solid var(--border);touch-action:none;cursor:grab}
+  #app .timeline{display:flex;gap:4px}
+  #app .timeline .seg{flex:1;min-width:0;border-top:3px solid var(--border);padding-top:4px;font-size:.74em;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.55}
+  #app .timeline .seg.on{opacity:1;color:var(--foreground);border-top-color:var(--primary)}
+  #app .cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:640px){#app .cols{grid-template-columns:1fr}#app canvas{height:330px}}
+  #app .panel{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;color:var(--card-foreground);font-size:.88em;min-width:0}
+  #app .panel h3{margin:0 0 6px;font-size:.92em;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-foreground)}
+  #app .panel p{margin:0 0 6px}
+  #app .panel p:last-child{margin:0}
+  #app .row{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px dashed var(--border);font-size:.92em}
+  #app .row:last-child{border-bottom:0}
+  #app .row span:last-child{color:var(--muted-foreground);text-align:right}
+  #app .bar{height:7px;border-radius:4px;background:var(--code-background);overflow:hidden;margin:4px 0}
+  #app .bar>i{display:block;height:100%}
+  #app .good{color:var(--success)}#app .bad{color:var(--destructive)}#app .warn{color:var(--warning)}#app .info{color:var(--info)}
+  #app .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.82em;color:var(--muted-foreground)}
+  #app .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+  #app .hint{font-size:.8em;color:var(--muted-foreground)}
+</style>
+<script>
+(() => {
+'use strict';
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d'),tabsEl=document.getElementById('tabs'),
+ whyEl=document.getElementById('why'),rulesEl=document.getElementById('rules'),legendEl=document.getElementById('legend'),
+ tlEl=document.getElementById('tl');
+let W=800,H=400,DPR=1;
+function resize(){const r=cv.getBoundingClientRect();DPR=window.devicePixelRatio||1;
+ W=Math.max(320,Math.round(r.width*DPR));H=Math.max(240,Math.round(r.height*DPR));cv.width=W;cv.height=H;}
+window.addEventListener('resize',resize);
+
+const V=(x,y,z)=>({x,y,z});
+const vadd=(a,b)=>V(a.x+b.x,a.y+b.y,a.z+b.z);
+const vsub=(a,b)=>V(a.x-b.x,a.y-b.y,a.z-b.z);
+const vmul=(a,s)=>V(a.x*s,a.y*s,a.z*s);
+const vlen=a=>Math.hypot(a.x,a.y,a.z);
+const vnorm=a=>{const l=vlen(a)||1;return vmul(a,1/l);};
+const vlerp=(a,b,t)=>V(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t);
+const cross=(a,b)=>V(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);
+const vdot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+
+const cam={yaw:-0.45,pitch:0.32,dist:2200,focus:V(0,260,1100)};
+function project(p){
+ let x=p.x-cam.focus.x,y=p.y-cam.focus.y,z=p.z-cam.focus.z;
+ const cy=Math.cos(cam.yaw),sy=Math.sin(cam.yaw);
+ const x1=x*cy+z*sy,z1=-x*sy+z*cy;
+ const cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
+ const y1=y*cp+z1*sp,z2=-y*sp+z1*cp;
+ const zc=z2+cam.dist;
+ if(zc<40)return null;
+ const f=Math.min(W,H)*1.05;
+ return{x:W/2+f*x1/zc,y:H/2-f*y1/zc,z:zc};
+}
+function line(a,b,col,w=1.5,dash){
+ const A=project(a),B=project(b);if(!A||!B)return;
+ ctx.save();ctx.strokeStyle=col;ctx.lineWidth=w*DPR;
+ if(dash)ctx.setLineDash(dash.map(d=>d*DPR));
+ ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();ctx.restore();
+}
+function path(pts,col,w=1.5,dash){
+ if(!pts||pts.length<2)return;
+ ctx.save();ctx.strokeStyle=col;ctx.lineWidth=w*DPR;
+ if(dash)ctx.setLineDash(dash.map(d=>d*DPR));
+ ctx.beginPath();let st=false;
+ for(const p of pts){const P=project(p);if(!P){st=false;continue;}
+  if(!st){ctx.moveTo(P.x,P.y);st=true;}else ctx.lineTo(P.x,P.y);}
+ ctx.stroke();ctx.restore();
+}
+function dot(p,col,r=3){
+ const P=project(p);if(!P)return;
+ ctx.save();ctx.fillStyle=col;ctx.beginPath();ctx.arc(P.x,P.y,r*DPR,0,6.2832);ctx.fill();ctx.restore();
+}
+function label(p,str,col,dx=7,dy=-7){
+ const P=project(p);if(!P)return;
+ ctx.save();ctx.font=(11*DPR)+'px "Segoe UI",system-ui,sans-serif';ctx.fillStyle=col;
+ ctx.shadowColor='rgba(0,0,0,.9)';ctx.shadowBlur=4*DPR;
+ ctx.fillText(str,P.x+dx*DPR,P.y+dy*DPR);ctx.restore();
+}
+function ring(cx,cz,r,col,w=1,dash,y=0,seg=40){
+ let prev=null;
+ for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;const p=V(cx+Math.cos(a)*r,y,cz+Math.sin(a)*r);
+  if(prev)line(prev,p,col,w,dash);prev=p;}
+}
+function quad(x0,x1,z0,z1,fill){
+ const pts=[V(x0,0,z0),V(x1,0,z0),V(x1,0,z1),V(x0,0,z1)].map(project);
+ if(pts.some(p=>!p))return;
+ ctx.save();ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);
+ for(let i=1;i<4;i++)ctx.lineTo(pts[i].x,pts[i].y);
+ ctx.closePath();ctx.fill();ctx.restore();
+}
+function grid(x0,x1,z0,z1,st,col){
+ for(let x=x0;x<=x1;x+=st)line(V(x,0,z0),V(x,0,z1),col,1);
+ for(let z=z0;z<=z1;z+=st)line(V(x0,0,z),V(x1,0,z),col,1);
+}
+function crossMark(p,col,s=16){
+ line(vadd(p,V(-s,0,-s)),vadd(p,V(s,0,s)),col,2);
+ line(vadd(p,V(-s,0,s)),vadd(p,V(s,0,-s)),col,2);
+}
+function boom(p,col,r){if(r<=0)return;ring(p.x,p.z,r,col,2,null,0,36);ring(p.x,p.z,r*0.55,col,1.2,null,0,28);dot(p,col,4);}
+// Cone fixed to an axis: rays + base circle, so "конус захвата" is really visible.
+function cone3D(apex,axis,halfDeg,length,col,rays=12,w=1){
+ const dir=vnorm(axis),right=vnorm(V(dir.z,0,-dir.x)),up=vnorm(cross(dir,right));
+ const ha=halfDeg*Math.PI/180,tips=[];
+ for(let i=0;i<rays;i++){
+  const a=i/rays*Math.PI*2;
+  const radial=vadd(vmul(right,Math.cos(a)),vmul(up,Math.sin(a)));
+  const rd=vnorm(vadd(vmul(dir,Math.cos(ha)),vmul(radial,Math.sin(ha))));
+  const tip=vadd(apex,vmul(rd,length));
+  line(apex,tip,col,w);tips.push(tip);
+ }
+ for(let i=0;i<rays;i++)line(tips[i],tips[(i+1)%rays],col,w);
+}
+const C={ink:'#e8eef4',dim:'#5f6f80',grid:'rgba(70,110,140,0.20)',nose:'#4fd6e0',vel:'#f0b64a',aim:'#c77fe8',
+ tgt:'#f0b64a',ccip:'#4fd6e0',win:'#7fdc8a',red:'#e05c5c',green:'#7fdc8a',laser:'#4fd6e0',msl:'#f0b64a',flare:'#ffd27a',zone:'#c77fe8'};
+function jet(p,fwd,col,s=26){
+ const right=vnorm(V(fwd.z,0,-fwd.x)),up=V(0,1,0),
+ nose=vadd(p,vmul(fwd,s*1.8)),tail=vsub(p,vmul(fwd,s*1.2)),
+ wl=vadd(vsub(p,vmul(fwd,s*0.2)),vmul(right,s*1.3)),wr=vsub(vsub(p,vmul(fwd,s*0.2)),vmul(right,s*1.3)),
+ fin=vadd(tail,vmul(up,s*0.9));
+ line(p,nose,col,2.2);line(wl,wr,col,1.8);line(wl,tail,col,1);line(wr,tail,col,1);line(tail,fin,col,1.4);
+ return nose;
+}
+function groundUnit(p,col,name){
+ const s=20;
+ line(vadd(p,V(-s,0,-s)),vadd(p,V(s,0,-s)),col,2);line(vadd(p,V(s,0,-s)),vadd(p,V(s,0,s)),col,2);
+ line(vadd(p,V(s,0,s)),vadd(p,V(-s,0,s)),col,2);line(vadd(p,V(-s,0,s)),vadd(p,V(-s,0,-s)),col,2);
+ const top=vadd(p,V(0,42,0));line(p,top,col,1.2);dot(top,col,2.5);
+ if(name)label(top,name,col);
+}
+function airUnit(p,col,name){
+ const s=26;
+ line(vadd(p,V(-s,0,0)),vadd(p,V(s,0,0)),col,2);
+ line(p,vadd(p,V(0,-s*0.5,0)),col,1.4);
+ line(vadd(p,V(-s*0.5,-s*0.5,0)),vadd(p,V(s*0.5,-s*0.5,0)),col,1.6);
+ dot(p,col,3.5);
+ if(name)label(p,name,col);
+}
+function bombArc(p0,v0,dragK,targetY=0){
+ let p={...p0},v={...v0};
+ const dt=0.12,pts=[{...p}];
+ for(let i=0;i<900;i++){
+  const spd=vlen(v)||1,acc=V(-dragK*spd*v.x,-9.81-dragK*spd*v.y,-dragK*spd*v.z);
+  v=vadd(v,vmul(acc,dt));
+  const q=vadd(p,vmul(v,dt));
+  if(q.y<=targetY&&p.y>targetY){
+   const t=(p.y-targetY)/Math.max(0.01,p.y-q.y),hit=vlerp(p,q,t);
+   pts.push(hit);return{pts,hit};
+  }
+  p=q;pts.push({...p});
+ }
+ return{pts,hit:p};
+}
+function samplePath(f,t0,t1,st){const out=[];for(let t=t0;t<=t1+1e-6;t+=st)out.push(f(t));return out;}
+// Screen-space HUD block in the canvas corner (like the in-game strip).
+function hudBlock(lines,x,y){
+ ctx.save();
+ ctx.font=(11*DPR)+'px Consolas,monospace';
+ let yy=y*DPR;
+ for(const l of lines){
+  const [k,val]=Array.isArray(l)?l:[l,''];
+  ctx.fillStyle='rgba(0,0,0,.55)';
+  const tw=(k.length+(val?val.length+2:0))*6.4*DPR+10*DPR;
+  ctx.fillRect(x*DPR-4*DPR,yy-10*DPR,tw,15*DPR);
+  ctx.fillStyle='#7a8694';ctx.fillText(k,x*DPR,yy);
+  if(val){ctx.fillStyle='#c8d2dc';ctx.fillText(val,x*DPR+(k.length+2)*6.4*DPR,yy);}
+  yy+=16*DPR;
+ }
+ ctx.restore();
+}
+const scenes=[];
+
+// ================= 1. BOMBS =================
+scenes.push({
+ tab:'БОМБЫ · CCIP',
+ view:{focus:V(0,190,1650),dist:2350,yaw:-0.38,pitch:0.33},
+ dur:14.5,h:420,spd:240,dragK:0.00006,tol:300,zT:2900,
+ source:'допуски, правило сброса и масса CCIP — из кода · дуга и движение — иллюстрация',
+ phases:[{t0:0,t1:3.7,label:'заход · CCIP ещё не долетает'},{t0:3.7,t1:4.3,label:'окно сброса'},{t0:4.3,t1:13,label:'бомба в полёте'},{t0:13,t1:14.5,label:'падение · итог'}],
+ reset(){this.t=0;this.planeZ=-500;this.released=false;this.relArc=null;this.relT=0;},
+ step(dt){
+  this.t+=dt;this.planeZ+=this.spd*dt;
+  if(!this.released){
+   const arc=bombArc(V(0,this.h,this.planeZ),V(0,0,this.spd),this.dragK);
+   this.liveArc=arc.pts;this.liveHit=arc.hit;
+   if(arc.hit.z>=this.zT-this.tol){this.released=true;this.relArc=arc.pts;this.relHit=arc.hit;this.relT=this.t;}
+  }
+ },
+ draw(){
+  grid(-600,600,0,4000,200,C.grid);
+  quad(-130,130,this.zT-this.tol,this.zT+this.tol,'rgba(127,220,138,0.13)');
+  line(V(-130,0,this.zT-this.tol),V(-130,0,this.zT+this.tol),C.win,1.2,[6,5]);
+  line(V(130,0,this.zT-this.tol),V(130,0,this.zT+this.tol),C.win,1.2,[6,5]);
+  groundUnit(V(0,0,this.zT),C.tgt,'цель');
+  groundUnit(V(0,0,3600),C.dim,'дальняя');
+
+  const plane=V(0,this.h,this.planeZ);
+  const tgt=V(0,0,this.zT);
+  const aim=vnorm(vsub(tgt,plane));
+  jet(plane,aim,C.ink);
+  // velocity vector and altitude line
+  line(plane,vadd(plane,V(0,0,300)),C.vel,1.6);
+  label(vadd(plane,V(0,0,300)),'скорость',C.vel);
+  line(plane,V(plane.x,0,plane.z),'rgba(127,220,138,0.35)',1,[3,4]);
+  label(V(plane.x,this.h*0.5,plane.z),'выс '+this.h.toFixed(0)+' м',C.win,6,0);
+
+  if(!this.released){
+   path(this.liveArc,'rgba(79,214,224,0.55)',1.4,[5,4]);
+   crossMark(this.liveHit,C.ccip);
+   label(this.liveHit,'CCIP · недолёт '+(this.zT-this.liveHit.z).toFixed(0)+' м',C.ccip);
+  }else{
+   path(this.relArc,C.msl,1.8);
+   const tt=this.t-this.relT,idx=clamp(Math.floor(tt/0.12),0,this.relArc.length-1);
+   if(idx<this.relArc.length-1){
+    const bp=this.relArc[idx];dot(bp,C.msl,4);label(bp,'бомба',C.msl);
+   }else{
+    const ex=Math.min(1,(tt-(this.relArc.length-1)*0.12)/0.9);
+    boom(V(this.relHit.x,0,this.relHit.z),ex<1?C.red:'rgba(224,92,92,0.35)',30+ex*180);
+    label(V(this.relHit.x,0,this.relHit.z),'±'+(this.zT-this.relHit.z).toFixed(0)+' м',C.red,8,-16);
+   }
+  }
+  const hit=this.released?this.relHit:this.liveHit;
+  hudBlock([
+   ['РЕЖИМ','CCIP'],
+   ['ВЫС',this.h.toFixed(0)+' м'],
+   ['СКОР',this.spd.toFixed(0)+' м/с'],
+   ['ДО ЦЕЛИ',(this.zT-this.planeZ).toFixed(0)+' м'],
+   ['НЕДОЛЁТ',(this.zT-hit.z).toFixed(0)+' м'],
+   ['ДОПУСК','±'+this.tol+' м'],
+   ['СБРОС',this.released?'ЕСТЬ':'ЖДУ']
+  ], 12, 24);
+ },
+ why(){
+  const hit=this.released?this.relHit:this.liveHit;
+  const err=this.zT-hit.z,abs=Math.abs(err),ok=abs<=this.tol;
+  const pct=clamp(abs/this.tol*100,0,100);
+  const col=this.released?'var(--success)':(ok?'var(--success)':'var(--warning)');
+  return '<h3>Почему сейчас</h3>'+
+   '<div class="row"><span>недолёт CCIP до цели</span><span>'+err.toFixed(0)+' м</span></div>'+
+   '<div class="row"><span>допуск без наведения</span><span>'+this.tol+' м</span></div>'+
+   '<div class="bar"><i style="width:'+pct.toFixed(0)+'%;background:'+col+'"></i></div>'+
+   '<div class="row"><span>решение</span><span class="'+(this.released?'good':(ok?'good':'warn'))+'">'+
+    (this.released?'СБРОШЕНО · '+(this.zT-this.relHit.z).toFixed(0)+' м до цели':(ok?'МОЖНО СБРАСЫВАТЬ':'ЖДУ · ещё рано'))+'</span></div>'+
+   '<div class="row"><span>почему не дальнюю</span><span>она дальше: очередь по счёту</span></div>';
+ },
+ rules:'<h3>Брифинг</h3><p><b>Как решается.</b> Каждый тик считается баллистическая точка падения (масса massPerRound как у HUD игры, dragCurve(5°)). Сброс только когда она в окне допуска от цели.</p><p><b>Допуск.</b> Без наведения: ±(tof×12+70) м = 140–300 м. С настоящим сикером: ±(tof×18+100) м = 180–450 м по курсу, вдвое шире вбок.</p><p>Раньше нельзя: взорвётся до цели. Позже нельзя: перелёт.</p>',
+ legend:[[C.ccip,'CCIP точка падения'],[C.tgt,'цель'],[C.win,'окно допуска'],[C.msl,'бомба'],[C.vel,'вектор скорости'],[C.ink,'нос самолёта']]
+});
+
+// ================= 2. IR =================
+scenes.push({
+ tab:'ИК-РАКЕТЫ',
+ view:{focus:V(0,430,700),dist:2150,yaw:-0.52,pitch:0.26},
+ dur:9.5,seekerCone:30,
+ source:'конус 30° (align IRM-S2), лимит 1 в пути, бюджет 2/окно 15 c — из кода · траектории — иллюстрация',
+ phases:[{t0:0,t1:1,label:'поиск · цель вне конуса'},{t0:1,t1:2.2,label:'захват · пуск ИК-1'},{t0:2.2,t1:3.9,label:'ловушки · ракета ушла на них'},{t0:3.9,t1:6,label:'пуск ИК-2 → попадание'},{t0:6,t1:9.5,label:'итог'}],
+ reset(){this.t=0;},
+ planeAt(t){return V(0,800,-220+t*150);},
+ noseAt(t){const a=(38-14*t)*Math.PI/180;return V(Math.sin(a),0,Math.cos(a));},
+ heliAt(t){return V(0,260,1020+Math.sin(t*0.5)*40);},
+ angleDeg(t){const to=vsub(this.heliAt(t),this.planeAt(t));return Math.acos(clamp(vdot(vnorm(to),this.noseAt(t)),-1,1))*180/Math.PI;},
+ flareAt(t,i){const age=t-2.2,v=V(Math.sin(i*2.1)*55,8+(i%3)*6,-35-Math.cos(i*1.7)*25);
+  return vadd(vadd(this.heliAt(2.2),vmul(v,age)),V(0,-4.9*age*age,0));},
+ m1At(t){if(t<1)return null;const from=this.planeAt(1);
+  if(t<2.8)return vlerp(from,this.heliAt(t),ease((t-1)/1.8));
+  return vlerp(this.heliAt(2.8),this.flareAt(t,1),ease((t-2.8)/1.1));},
+ m2At(t){if(t<4.2)return null;return vlerp(this.planeAt(4.2),this.heliAt(t),ease((t-4.2)/1.7));},
+ step(dt){this.t+=dt;},
+ draw(){
+  grid(-500,500,0,1800,200,C.grid);
+  const heli=this.heliAt(this.t),plane=this.planeAt(this.t),nose=this.noseAt(this.t);
+  airUnit(heli,C.tgt,'цель');
+  jet(plane,nose,C.ink);
+  // real seeker cone fixed to the nose
+  const dist=vlen(vsub(heli,plane));
+  const locked=this.angleDeg(this.t)<=this.seekerCone;
+  cone3D(plane,nose,this.seekerCone,Math.min(dist,1400),locked?'rgba(127,220,138,0.55)':'rgba(199,127,232,0.45)',12,1);
+  label(vadd(plane,vmul(nose,700)),'конус захвата '+this.seekerCone+'°',locked?C.green:C.aim);
+  line(plane,heli,locked?'rgba(127,220,138,0.5)':'rgba(199,127,232,0.35)',1.2,[4,5]);
+  // target lock box
+  const hp=project(heli);
+  if(hp){ctx.save();ctx.strokeStyle=locked?C.green:C.dim;ctx.lineWidth=1.6*DPR;
+   const s=14*DPR;ctx.strokeRect(hp.x-s,hp.y-s,s*2,s*2);ctx.restore();}
+
+  const m1=this.m1At(this.t);
+  if(m1){
+   path(samplePath(t=>this.m1At(t),1,Math.min(this.t,3.9),0.08),this.t>2.8?C.red:C.msl,2);
+   dot(m1,this.t>2.8?C.red:C.msl,3.5);
+   label(m1,this.t>2.8?'ИК-1 · ловушка перехватила':'ИК-1 · ведёт цель',this.t>2.8?C.red:C.msl);
+  }
+  if(this.t>2.2&&this.t<5.2){
+   for(let i=0;i<7;i++)dot(this.flareAt(this.t,i),i===1?C.flare:'rgba(255,210,122,0.55)',i===1?3:2);
+   label(this.flareAt(this.t,1),'ловушки',C.flare);
+  }
+  const m2=this.m2At(this.t);
+  if(m2){
+   path(samplePath(t=>this.m2At(t),4.2,Math.min(this.t,5.9),0.08),C.msl,2);
+   dot(m2,C.msl,3.5);label(m2,'ИК-2 · вторая только после потери',C.msl);
+  }
+  if(this.t>5.9)boom(heli,C.red,26+(this.t-5.9)*40);
+  hudBlock([
+   ['УГОЛ',this.angleDeg(this.t).toFixed(0)+'° (конус 30°)'],
+   ['ЗАХВАТ',locked?'ДА':'НЕТ'],
+   ['В ПУТИ',(this.t>=1&&this.t<3.9?'1':(this.t>=4.2&&this.t<5.9?'1':'0'))],
+   ['БЮДЖЕТ','2 · окно 15 c']
+  ],12,24);
+ },
+ why(){
+  const t=this.t,inflight=(t>=1&&t<3.9?1:0)+(t>=4.2&&t<5.9?1:0),lost=t>=2.8&&t<4.2;
+  return '<h3>Почему сейчас</h3>'+
+   '<div class="row"><span>угол до цели</span><span>'+this.angleDeg(t).toFixed(0)+'° · конус '+this.seekerCone+'°</span></div>'+
+   '<div class="row"><span>ИК-ракет в пути</span><span>'+inflight+' (лимит 1)</span></div>'+
+   '<div class="row"><span>бюджет на цель</span><span>2 (1 + добивание)</span></div>'+
+   '<div class="row"><span>первая ракета</span><span class="'+(lost?'bad':(t>=1?'info':''))+'">'+
+    (t<1?'ждёт захват':(lost?'потеряла цель (ловушка) → вторая':(t<3.9?'летит':'истекла')))+'</span></div>';
+ },
+ rules:'<h3>Брифинг</h3><p><b>Почему не две сразу.</b> Первая ИК-ракета заставляет цель отстрелить ловушки; вторая, пущенная мгновенно, пойдёт по горячим ловушкам, а не по самолёту.</p><p><b>Правило.</b> Одна в пути (maxSalvo=1). Следующая — только когда первая перестала вести цель (ловушка/промах/перехват) и цель жива. Бюджет: 2 пуска или твой кастомный [min,max].</p><p><b>Обучение.</b> Промах ИК по ловушкам не сжимает ни дальность, ни конус.</p>',
+ legend:[[C.aim,'конус захвата (нос)'],[C.green,'цель в конусе'],[C.msl,'ИК-ракета'],[C.flare,'ловушки'],[C.red,'ракета ушла на ловушку']]
+});
+
+// ================= 3. LASER =================
+scenes.push({
+ tab:'ЛАЗЕРНЫЕ РАКЕТЫ',
+ view:{focus:V(160,220,800),dist:1950,yaw:-0.30,pitch:0.30},
+ dur:8.5,B:V(430,0,1230),tSwitch:2.6,tHit:3.9,
+ source:'конус 8°, канал 1, инерция после смены лазера, ранний релиз — из кода · траектория — иллюстрация',
+ phases:[{t0:0,t1:0.8,label:'захват цели A'},{t0:0.8,t1:2.6,label:'ракета наводится лазером'},{t0:2.6,t1:3.9,label:'лазер переключён на B → ракета по инерции'},{t0:3.9,t1:8.5,label:'взрыв в старой точке · мимо'}],
+ reset(){this.t=0;},
+ aAt(t){const k=t>this.tSwitch?t-this.tSwitch:0;return V(k*14,0,950);},
+ lasedPoint(t){return t<this.tSwitch?this.aAt(t):this.B;},
+ planeAt(t){return V(0,520,-120+t*130);},
+ rocketAt(t){
+  if(t<0.8)return null;
+  const from=this.planeAt(0.8);
+  if(t<this.tSwitch)return vlerp(from,this.aAt(t),ease((t-0.8)/(this.tHit-0.8)));
+  const lock=V(0,0,950),pS=vlerp(from,lock,ease((this.tSwitch-0.8)/(this.tHit-0.8))),
+   f=clamp((t-this.tSwitch)/(this.tHit-this.tSwitch),0,1);
+  return vlerp(pS,lock,f);
+ },
+ step(dt){this.t+=dt;},
+ draw(){
+  grid(-400,900,0,1500,200,C.grid);
+  const a=this.aAt(this.t);
+  groundUnit(a,this.t<this.tSwitch?C.green:C.dim,this.t<this.tSwitch?'A · под лазером':'A · уехала');
+  groundUnit(this.B,this.t>=this.tSwitch?C.zone:C.dim,this.t>=this.tSwitch?'B · новый лазер':'B');
+  const plane=this.planeAt(this.t);
+  jet(plane,V(0,0,1),C.ink);
+  const lp=this.lasedPoint(this.t);
+  line(plane,vadd(lp,V(0,8,0)),C.laser,2);
+  dot(lp,C.laser,3.5);
+  // real 8-degree wedge to the lased point
+  const dir=vnorm(vsub(lp,plane)),len=Math.min(vlen(vsub(lp,plane)),1600);
+  cone3D(plane,dir,8,len,'rgba(79,214,224,0.4)',10,1);
+  label(vadd(plane,vmul(dir,len*0.55)),'конус наведения 8°',C.laser);
+  if(this.t>=this.tSwitch){
+   line(plane,V(0,0,950),'rgba(224,92,92,0.45)',1,[4,5]);
+   label(V(0,0,950),'последняя точка лазера','rgba(224,92,92,0.9)',8,-16);
+  }
+  const r=this.rocketAt(this.t);
+  if(r){
+   path(samplePath(t=>this.rocketAt(t),0.8,Math.min(this.t,this.tHit),0.06),this.t<this.tSwitch?C.msl:C.red,2,this.t>=this.tSwitch?[6,5]:null);
+   dot(r,this.t<this.tSwitch?C.msl:C.red,3.5);
+   label(r,this.t<this.tSwitch?'ракета · наведение':'ракета · по инерции',this.t<this.tSwitch?C.msl:C.red);
+  }
+  if(this.t>=this.tHit)boom(V(0,0,950),C.red,20+(this.t-this.tHit)*30);
+  hudBlock([
+   ['КАНАЛ','1 / 1'],
+   ['ЛАЗЕР НА',this.t<this.tSwitch?'A':'B'],
+   ['НАВЕДЕНИЕ',this.t<0.8?'0.0 c':(Math.min(this.t,this.tHit)-0.8).toFixed(1)+' c'],
+   ['TTI',this.t<this.tHit?Math.max(0,this.tHit-this.t).toFixed(1)+' c':'0.0 c'],
+   ['РАКЕТА',this.t<this.tSwitch?'ведётся':'инерция']
+  ],12,24);
+ },
+ why(){
+  const t=this.t,moved=t>this.tSwitch?(t-this.tSwitch)*14:0;
+  return '<h3>Почему сейчас</h3>'+
+   '<div class="row"><span>лазер на</span><span>'+(t<this.tSwitch?'A':'B (переключён)')+'</span></div>'+
+   '<div class="row"><span>канал на цель</span><span>1 (A или B)</span></div>'+
+   '<div class="row"><span>ракета</span><span class="'+(t<this.tSwitch?'info':'bad')+'">'+
+    (t<0.8?'ждёт':(t<this.tSwitch?'ведётся лазером':'потеряла лазер → инерция'))+'</span></div>'+
+   '<div class="row"><span>A сместилась</span><span>'+moved.toFixed(0)+' м</span></div>'+
+   '<div class="row"><span>итог</span><span class="'+(t>=this.tHit?'bad':'')+'">'+(t>=this.tHit?'взрыв в старой точке · мимо':'управляется, пока лазер на A')+'</span></div>';
+ },
+ rules:'<h3>Брифинг</h3><p><b>Механика.</b> Ракета летит туда, где последний раз был лазер. Переключил лазер на другую цель — ракета уже не управляется: летит по инерции в старую точку.</p><p><b>Поэтому.</b> Не обстреливаем вторую цель, пока первая ракета в пути. Конус наведения AGR-18/24/37: 8°.</p><p><b>Ранний релиз</b> — только у стоячей цели при TTI ≤ 2 c и после ≥ 1.2 c наведения; потеря лазера ждёт 0.5 c.</p>',
+ legend:[[C.laser,'луч лазера и конус 8°'],[C.msl,'ракета с наведением'],[C.red,'ракета по инерции'],[C.zone,'новый лазер'],[C.green,'цель под лазером']]
+});
+
+// ================= 4. RADAR =================
+scenes.push({
+ tab:'РАДАРНЫЕ · ПРОЧИЕ',
+ view:{focus:V(0,120,1000),dist:2400,yaw:-0.25,pitch:0.36},
+ dur:12,sam:V(0,0,1350),tank:V(-560,0,780),
+ source:'зоны, гейты и приоритеты — из кода · счёт цели здесь упрощён',
+ phases:[{t0:0,t1:12,label:'непрерывно: счёт целей и гейты пересчитываются каждый тик'}],
+ reset(){this.t=0;},
+ aimAt(){const a=Math.sin(this.t*0.55)*0.85;return V(Math.sin(a),0.06,Math.cos(a));},
+ step(dt){this.t+=dt;},
+ factors(pos,cat,val,zone){
+  const plane=V(0,700,-100),to=vsub(pos,plane),dist=vlen(to),dir=vnorm(to),aim=this.aimAt(),
+   aimCos=Math.max(0,vdot(dir,aim)),
+   fwd=aimCos>=0.9?1.65:(aimCos>=0.5?1+0.65*(aimCos-0.5)/0.4:0.55+0.45*aimCos/0.5),
+   distF=3500/(3500+dist),zoneF=zone?2.0:1,prio=cat==='SamRadarAA'?5:3;
+  return{dist,aimCos,fwd,score:fwd*distF*zoneF*prio*Math.log(2.5+val)};
+ },
+ draw(){
+  grid(-800,800,0,2000,200,C.grid);
+  // priority zone as a short violet cylinder
+  ring(this.sam.x,this.sam.z,700,'rgba(199,127,232,0.55)',1.2,[6,5]);
+  ring(this.sam.x,this.sam.z,700,'rgba(199,127,232,0.25)',1,null,220);
+  line(V(this.sam.x-700,0,this.sam.z),V(this.sam.x-700,220,this.sam.z),'rgba(199,127,232,0.25)',1);
+  line(V(this.sam.x+700,0,this.sam.z),V(this.sam.x+700,220,this.sam.z),'rgba(199,127,232,0.25)',1);
+  // AA bubble as a hemisphere wireframe
+  ring(this.sam.x,this.sam.z,520,'rgba(224,92,92,0.35)',1,null,0);
+  ring(this.sam.x,this.sam.z,520,'rgba(224,92,92,0.22)',1,null,260);
+  ring(this.sam.x,this.sam.z,320,'rgba(224,92,92,0.30)',1,null,0);
+  ring(this.sam.x,this.sam.z,320,'rgba(224,92,92,0.18)',1,null,160);
+  groundUnit(this.sam,C.tgt,'SAM');
+  groundUnit(this.tank,C.dim,'танк');
+  // range envelope around the plane
+  ring(0,0,300,'rgba(224,92,92,0.5)',1,[4,5]);
+  ring(0,0,5200,'rgba(79,214,224,0.30)',1,[4,5]);
+  label(V(0,0,5200),'макс 5.2 км',C.aim,8,4);
+  label(V(0,0,300),'мин 0.3 км',C.red,8,4);
+  const plane=V(0,700,-100),aim=this.aimAt();
+  jet(plane,aim,C.ink);
+  cone3D(plane,V(aim.x,0,aim.z),75,1800,'rgba(199,127,232,0.16)',10,1);
+  line(plane,vadd(plane,vmul(aim,1500)),C.aim,1.4,[5,4]);
+  label(vadd(plane,vmul(aim,1500)),'прицел',C.aim);
+  this.last={sSam:this.factors(this.sam,'SamRadarAA',13,true),sTank:this.factors(this.tank,'HeavyArmor',15,false)};
+  groundUnit(this.last.sSam.score>=this.last.sTank.score?this.sam:this.tank,C.green,'ВЫБРАН');
+  const w=this.last.sSam.score>=this.last.sTank.score?this.last.sSam:this.last.sTank;
+  const gateLines=[
+   ['ДАЛЬНОСТЬ',(w.dist/1000).toFixed(1)+' км'],
+   ['УГОЛ',(Math.acos(clamp(w.aimCos,-1,1))*57.3).toFixed(0)+'°'],
+   ['ЗОНА','×2.0'],
+   ['ЗАЛП','нужно 3 · есть 2'],
+   ['ГЕЙТЫ','rng ok · ang ok · los ok']
+  ];
+  hudBlock(gateLines,12,24);
+ },
+ why(){
+  const s=this.last||{sSam:this.factors(this.sam,'SamRadarAA',13,true),sTank:this.factors(this.tank,'HeavyArmor',15,false)},
+   a=s.sSam,b=s.sTank;
+  return '<h3>Почему эта цель</h3>'+
+   '<div class="row"><span>SAM · дистанция</span><span>'+(a.dist/1000).toFixed(1)+' км · счёт '+a.score.toFixed(2)+'</span></div>'+
+   '<div class="row"><span>танк · дистанция</span><span>'+(b.dist/1000).toFixed(1)+' км · счёт '+b.score.toFixed(2)+'</span></div>'+
+   '<div class="row"><span>конус SAM</span><span>'+(Math.acos(clamp(a.aimCos,-1,1))*57.3).toFixed(0)+'° · ×'+a.fwd.toFixed(2)+'</span></div>'+
+   '<div class="row"><span>конус танк</span><span>'+(Math.acos(clamp(b.aimCos,-1,1))*57.3).toFixed(0)+'° · ×'+b.fwd.toFixed(2)+'</span></div>'+
+   '<div class="row"><span>победитель</span><span class="good">'+(a.score>=b.score?'SAM':'танк')+'</span></div>';
+ },
+ rules:'<h3>Брифинг</h3><p><b>Счёт цели</b> = выгода × вес доктрины × ценность × ближний фактор × конус взгляда × зона × роль оружия × обучение.</p><p><b>Зоны:</b> фиолетовый цилиндр — приоритетная зона (×2.0–4.5 к центру). Красные полусферы вокруг SAM — его ПВО: чем больше слоёв, тем больше ракет нужно на залп.</p><p><b>Гейты</b> (в логе как rej): дальность, угол, LOS, разрешённость, броня, залп, ценность, выгода.</p>',
+ legend:[[C.zone,'приоритетная зона'],[C.tgt,'SAM'],[C.red,'его ПВО'],[C.aim,'куда смотрю'],[C.green,'выбран']]
+});
+
+// ---------------- shell ----------------
+let cur=scenes[0],paused=false,lastPanel=0,panelHtml='',lastPhase=-1;
+function select(sc){
+ cur=sc;
+ cam.focus=V(sc.view.focus.x,sc.view.focus.y,sc.view.focus.z);
+ cam.dist=sc.view.dist;cam.yaw=sc.view.yaw;cam.pitch=sc.view.pitch;
+ sc.reset();panelHtml='';lastPhase=-1;
+ Array.from(tabsEl.children).forEach((b,i)=>b.classList.toggle('on',scenes[i]===sc));
+ rulesEl.innerHTML=sc.rules;
+ legendEl.innerHTML=sc.legend.map(([c,s])=>'<span><i style="background:'+c+'"></i>'+s+'</span>').join('');
+ tlEl.innerHTML='';
+ if(sc.phases)for(const ph of sc.phases){
+  const d=document.createElement('div');d.className='seg';d.textContent=ph.label;
+  d.dataset.t0=ph.t0;d.dataset.t1=ph.t1;tlEl.appendChild(d);
+ }
+ resize();
+}
+scenes.forEach(sc=>{
+ const b=document.createElement('button');b.textContent=sc.tab;
+ b.onclick=()=>select(sc);tabsEl.appendChild(b);
+});
+let drag=null;
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',e=>{
+ if(!drag)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ drag.x=e.clientX;drag.y=e.clientY;drag.moved+=Math.abs(dx)+Math.abs(dy);
+ cam.yaw-=dx*0.006;cam.pitch=clamp(cam.pitch+dy*0.004,-0.05,1.2);
+});
+cv.addEventListener('pointerup',()=>{if(drag&&drag.moved<6)paused=!paused;drag=null;});
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.dist=clamp(cam.dist*(1+Math.sign(e.deltaY)*0.08),600,8000);},{passive:false});
+let last=0;
+function frame(ts){
+ const dt=Math.min(0.05,(ts-last)/1000||0.016);last=ts;
+ if(!paused){
+  cur.t+=dt;
+  if(cur.t>cur.dur)cur.reset();
+  cur.step(dt);
+ }
+ ctx.clearRect(0,0,W,H);
+ ctx.save();cur.draw();ctx.restore();
+ // timeline highlight
+ const segs=tlEl.children;
+ let active=-1;
+ for(let i=0;i<segs.length;i++){
+  const t0=parseFloat(segs[i].dataset.t0),t1=parseFloat(segs[i].dataset.t1);
+  if(cur.t>=t0&&cur.t<t1){active=i;break;}
+ }
+ if(active!==lastPhase){lastPhase=active;
+  for(let i=0;i<segs.length;i++)segs[i].classList.toggle('on',i===active);}
+ // step banner: what is happening right now
+ if(cur.phases&&cur.phases[active])
+  banner(cur.phases[active].label,active,cur.phases.length);
+ if(ts-lastPanel>120){
+  lastPanel=ts;
+  const h=cur.why();
+  const src=cur.source?'<div class="row"><span>источник</span><span>'+cur.source+'</span></div>':'';
+  const full=h+src;
+  if(full!==panelHtml){panelHtml=full;whyEl.innerHTML=full;}
+ }
+ requestAnimationFrame(frame);
+}
+function banner(text,idx,total){
+ ctx.save();
+ ctx.font=(13*DPR)+'px "Segoe UI",system-ui,sans-serif';
+ const tw=ctx.measureText(text).width;
+ const w=tw+40*DPR,h=24*DPR,x=(W-w)/2,y=H-34*DPR;
+ ctx.fillStyle='rgba(9,13,18,0.85)';
+ ctx.strokeStyle='rgba(79,214,224,0.55)';
+ ctx.lineWidth=1*DPR;
+ ctx.beginPath();ctx.rect(x,y,w,h);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#cfe9ee';
+ ctx.fillText(text,x+12*DPR,y+16*DPR);
+ if(total>1){ctx.fillStyle='#5f7f88';ctx.fillText((idx+1)+'/'+total,x+w-26*DPR,y+16*DPR);}
+ ctx.restore();
+}
+select(scenes[0]);
+requestAnimationFrame(frame);
+})();
+</script>
