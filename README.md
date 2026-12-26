@@ -6,7 +6,7 @@
 
 [![Nuclear Option 0.35.4](https://img.shields.io/badge/Nuclear_Option-0.35.4-1f2937?style=flat-square)](https://store.steampowered.com/app/2168680/Nuclear_Option/)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-2ea44f?style=flat-square)](https://github.com/BepInEx/BepInEx)
-[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-16a34a?style=flat-square)](#install--build)
+[![Version 1.0.1](https://img.shields.io/badge/Version-1.0.1-16a34a?style=flat-square)](#install--build)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![C# / .NET](https://img.shields.io/badge/C%23-%2F_.NET_Standard_2.1-2563eb?style=flat-square)](#install--build)
 [![Author: PlusMinus](https://img.shields.io/badge/Author-PlusMinus-111827?style=flat-square)](https://github.com/PlusMinusWow)
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Early public release — active development.** `v1.0.0` is an early build that will be updated frequently. A few known quirks and UI refinements (such as Kill-Feed layout/icons) are already on the roadmap.
+> **Early public release — active development.** `v1.0.1` is an early build that will be updated frequently as player feedback comes in.
 >
 > Found a bug or have an idea? Please open a report in **[GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues)** using the structured template (aircraft, weapon/mode, what happened vs. what you expected, plus screenshots or `BepInEx/LogOutput.log` / `flight_recorder.csv` if available). Clear reports help us reproduce and fix issues fast.
 
@@ -85,13 +85,13 @@
 | **Defensive EW / Laser PD / Notch** | Auto-flares, ECM notching, radar-targeted jamming (with terrain LOS checks), and Laser PD (C-75 offensive mode yields instantly to missiles). |
 | **Native 3D HUD &amp; Visor** | Clones Nuclear Option's collimated 3D readouts directly above **Airspeed** (mode, weapon, `IN/FAR/CLS`), above **Climbrate** (AAM/GUN, EW %, sortie PK or systems), above **Bearing** (notch, callouts), and below **THROTTLE** (`AUTO 0%` during IR cut). Includes compact 3D scaling, subtle red screen-edge missile glow, and a `3D HUD / 2D BAR` toggle. |
 | **Smart Auto-Throttle on IR** | Toggleable under `3. DEFENSE & AI -> AUTO-FLARES` gear modal (`AutoThrottleIr = true`). Cuts throttle to `0%` (via both `simulatedThrottle` and inputs) while an IR missile closes above `65 m` AGL, then restores your previous throttle once clear. |
-| **Combat Streak &amp; Kill-Feed** | Optional borderless ULTRAKILL-style rank/decay streak under `CAPACITOR` (`D..SSS`) and a compact 4-row kill-feed right of the minimap (`Icon -> Weapon -> Target + pts`). Both toggleable in **Settings** (`STREAK / KILLFEED`). |
+| **Combat Streak &amp; Kill-Feed** | Optional borderless ULTRAKILL-style rank/decay streak under `CAPACITOR` (`D..SSS`) and a compact 4-row kill-feed right of the minimap with native unit icons, right-facing transparent weapon silhouettes, missile intercepts, two-way player events, soft-cyan `ASSIST` rows for allied bot finishes, gold/violet bot upsets, and collapsed nuke/airbase summary rows. Toggleable in **Settings** (`STREAK / KILLFEED / GAME FEED`). |
 | **Blueprint MFD &amp; Labels** | Physical 20-OSB MFD console with weapon silhouettes, `MILITARY / SIMPLE` terminology mode, `NOW` filter, `80-120%` scale, opt-in 2nd-screen/USB MFD export (`127.0.0.1:7842`), 6-step replayable tour, and `Tactical`, `Ace Combat`, and `Analog` audio packs. |
 | **Flight Recorder** | Local 4 Hz state/decision trace + sortie events saved locally to your `SALVO` user folder (`flight_recorder.csv`; rotation never deletes). |
 
 ## Quick Start
 
-- **Casual auto-flares:** install and fly with `[2]` left `SAFE`; auto-flares and ECM run automatically with no MFD setup needed.
+- **Casual auto-flares:** install and fly with `[2]` left `SAFE`; auto-flares and ECM run automatically with no MFD setup needed. Once you configure `[2]` `ARMED / SAFE` or any MFD setting, your choice persists across sorties, restarts, and mod updates without resetting tutorial progress.
 - **Quiet / minimal HUD:** press `SKIP` or `Esc` on the tour, toggle `STREAK` / `KILLFEED` off in `4. SETTINGS`, disable `ShowPanel` / `ShowSortieStats` / `HudEffects` in `[F1]`, and pick the `Tactical` or `Analog` sound pack.
 - **Performance & troubleshooting:** raise `ThinkInterval` (`0.5-0.8s`) in huge battles; `LogDecisions` is `false` by default (enable in `[F1]` for troubleshooting) to see `rej(...)` gate reasons in `BepInEx/LogOutput.log`.
 
@@ -99,7 +99,7 @@
 
 | Key | Action |
 | :--- | :--- |
-| `[2]` | Toggle **ARMED / SAFE** |
+| `[2]` | Toggle **ARMED / SAFE** (remembered across sorties and restarts) |
 | `[3]` | Hold for the radial doctrine wheel |
 | `[4]` | Cycle active doctrine preset |
 | `[5]` | Place priority zone at cursor (hold `[5]` or Middle-Click + scroll `±1 km` on 2D map; `Shift+5` clears) |
@@ -125,7 +125,7 @@ dotnet build ./SALVO.csproj -c Release -p:GamePath="<path-to-Nuclear-Option>"
 
 **Telemetry rules:** `combat_telemetry.csv` records on vanilla rules/settings (visual/QoL mods and weapon packs tagged `WEAPON_PACK` are allowed; recording auto-pauses on active cheat mods or altered mission rules). Disable anytime via `[F1]` -> `RecordCombatTelemetry = false`, or override with `FORCE TEL` in **Settings**.
 
-**Uninstall / reset:** delete `SALVO.dll` from your game's `BepInEx/plugins/SALVO/` folder to uninstall; optionally remove your local `SALVO` user folder and `BepInEx/config/salvo.*` to wipe all saved data and settings (updates keep them intact).
+**Uninstall / reset:** delete `SALVO.dll` from your game's `BepInEx/plugins/SALVO/` folder to uninstall; optionally remove your local `SALVO` user folder and `BepInEx/config/salvo.*` to wipe all saved data and settings (mod updates preserve your settings, tutorial completion, and learned profiles intact).
 
 ## Multiplayer, Privacy & License
 

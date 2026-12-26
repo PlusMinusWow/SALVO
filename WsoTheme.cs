@@ -118,7 +118,7 @@ namespace SALVO
         public const string BrandName = "SALVO+";
         public const string HudCallsign = "SALVO+";
         public const string AuthorTag = "by PlusMinus";
-        public const string VersionTag = "v1.0";
+        public const string VersionTag = "v1.0.1";
 
         // =====================================================================
         // 5-Color Semantic Avionics Palette
@@ -166,11 +166,11 @@ namespace SALVO
         public static readonly Color BlueWash     = new Color(0.278f, 0.690f, 1.000f, 0.16f);
 
         // High-luminance pure neon world-space markers (cut cleanly through clouds & desert, zero outline)
-        public static readonly Color WorldPhosphor = new Color(0.360f, 1.000f, 0.590f, 1.00f); // #5CFF96 — pure neon green
-        public static readonly Color WorldCrimson  = new Color(1.000f, 0.230f, 0.320f, 1.00f); // #FF3B52 — vivid neon threat red
-        public static readonly Color WorldAmber    = new Color(1.000f, 0.620f, 0.170f, 1.00f); // #FF9E2C — glowing neon orange
-        public static readonly Color WorldViolet   = new Color(0.815f, 0.480f, 1.000f, 1.00f); // #D07BFF — bright neon EW violet
-        public static readonly Color WorldBlue     = new Color(0.300f, 0.825f, 1.000f, 1.00f); // #4DD2FF — crisp neon cyan-blue
+        public static readonly Color WorldPhosphor = new Color(0.420f, 1.000f, 0.580f, 1.00f); // #6BFF94 — vivid neon green
+        public static readonly Color WorldCrimson  = new Color(1.000f, 0.240f, 0.280f, 1.00f); // #FF3D47 — vivid neon threat red
+        public static readonly Color WorldAmber    = new Color(1.000f, 0.720f, 0.100f, 1.00f); // #FFB81A — electric neon orange
+        public static readonly Color WorldViolet   = new Color(0.880f, 0.540f, 1.000f, 1.00f); // #E08AFF — bright neon EW violet
+        public static readonly Color WorldBlue     = new Color(0.320f, 0.900f, 1.000f, 1.00f); // #52E6FF — crisp neon cyan-blue
 
         // Typography Colors (>=4.6:1 contrast on dark surfaces)
         public static readonly Color TextPrimary = new Color(0.918f, 0.957f, 0.945f, 1.00f); // #EAF4F1

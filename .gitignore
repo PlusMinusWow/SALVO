@@ -1,4 +1,4 @@
-﻿# Build outputs
+# Build outputs
 bin/
 obj/
 
@@ -18,6 +18,7 @@ obj/
 *.bak
 
 # Diagnostic triggers, dumps & captures
+diag_trigger.flag
 game_encyclopedia.txt
 *.png
 *.jpg

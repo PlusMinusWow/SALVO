@@ -25,8 +25,8 @@ namespace SALVO
         private TMP_Text _sLabelsHdr, _sLabelsMilTxt, _sLabelsPlnTxt;
         private Image _sLabelsMilBg, _sLabelsMilBd, _sLabelsPlnBg, _sLabelsPlnBd;
 
-        private TMP_Text _sStreakTxt, _sFeedTxt;
-        private Image _sStreakBg, _sStreakBd, _sFeedBg, _sFeedBd;
+        private TMP_Text _sStreakTxt, _sFeedTxt, _sVanillaFeedTxt;
+        private Image _sStreakBg, _sStreakBd, _sFeedBg, _sFeedBd, _sVanillaFeedBg, _sVanillaFeedBd;
 
         private TMP_Text _sHudPosLbl, _sHudTopTxt, _sHudBotTxt;
         private Image _sHudTopBg, _sHudTopBd, _sHudBotBg, _sHudBotBd;
@@ -196,14 +196,14 @@ namespace SALVO
                 _dirty = true;
             });
 
-            // Left Row 5: Combat overlays quick toggles (Streak + Kill-Feed)
+            // Left Row 5: Combat overlays quick toggles (Streak + Kill-Feed + Vanilla Game Feed)
             var ovCard = CreateChamferCard(root, "OverlaysCard", WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _, out _);
             WsoTheme.SetRect(ovCard.GetComponent<RectTransform>(), 0f, 542f, LeftW, 46f);
 
             var strBtn = CreateChamferCard(ovCard.transform, "StreakTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sStreakBg, out _sStreakBd);
-            WsoTheme.SetRect(strBtn.GetComponent<RectTransform>(), 12f, 6f, 272f, 34f);
-            _sStreakTxt = MakeText(strBtn.transform, "Txt", "STREAK: ON", 12f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
-            StretchFill(_sStreakTxt.rectTransform, 4f, 0f, -4f, 0f);
+            WsoTheme.SetRect(strBtn.GetComponent<RectTransform>(), 12f, 6f, 178f, 34f);
+            _sStreakTxt = MakeText(strBtn.transform, "Txt", "STREAK: ON", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            StretchFill(_sStreakTxt.rectTransform, 3f, 0f, -3f, 0f);
             AttachClick(strBtn, () =>
             {
                 bool cur = GetShowCombatStreak == null || GetShowCombatStreak();
@@ -213,14 +213,26 @@ namespace SALVO
             });
 
             var kfBtn = CreateChamferCard(ovCard.transform, "FeedTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sFeedBg, out _sFeedBd);
-            WsoTheme.SetRect(kfBtn.GetComponent<RectTransform>(), 292f, 6f, 272f, 34f);
-            _sFeedTxt = MakeText(kfBtn.transform, "Txt", "KILLFEED: ON", 12f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
-            StretchFill(_sFeedTxt.rectTransform, 4f, 0f, -4f, 0f);
+            WsoTheme.SetRect(kfBtn.GetComponent<RectTransform>(), 199f, 6f, 178f, 34f);
+            _sFeedTxt = MakeText(kfBtn.transform, "Txt", "KILLFEED: ON", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            StretchFill(_sFeedTxt.rectTransform, 3f, 0f, -3f, 0f);
             AttachClick(kfBtn, () =>
             {
                 bool cur = GetShowKillFeed == null || GetShowKillFeed();
                 SetShowKillFeed?.Invoke(!cur);
                 _audio?.PlayToggle(!cur);
+                _dirty = true;
+            });
+
+            var vfBtn = CreateChamferCard(ovCard.transform, "VanillaFeedTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sVanillaFeedBg, out _sVanillaFeedBd);
+            WsoTheme.SetRect(vfBtn.GetComponent<RectTransform>(), 386f, 6f, 178f, 34f);
+            _sVanillaFeedTxt = MakeText(vfBtn.transform, "Txt", "GAME FEED: ON", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            StretchFill(_sVanillaFeedTxt.rectTransform, 3f, 0f, -3f, 0f);
+            AttachClick(vfBtn, () =>
+            {
+                bool hideCur = GetHideVanillaKillFeed != null && GetHideVanillaKillFeed();
+                SetHideVanillaKillFeed?.Invoke(!hideCur);
+                _audio?.PlayToggle(hideCur);
                 _dirty = true;
             });
 
@@ -502,6 +514,14 @@ namespace SALVO
                 _sFeedBd.color = kfOn ? acc : WsoTheme.FrameMuted;
                 _sFeedTxt.text = ru ? (kfOn ? "\u041A\u0418\u041B\u041B\u0424\u0418\u0414: \u0412\u041A\u041B" : "\u041A\u0418\u041B\u041B\u0424\u0418\u0414: \u0412\u042B\u041A\u041B") : (kfOn ? "KILLFEED: ON" : "KILLFEED: OFF");
                 _sFeedTxt.color = kfOn ? WsoTheme.TextPrimary : WsoTheme.TextSub;
+            }
+            if (_sVanillaFeedTxt != null)
+            {
+                bool gameFeedOn = GetHideVanillaKillFeed == null || !GetHideVanillaKillFeed();
+                _sVanillaFeedBg.color = gameFeedOn ? wash : WsoTheme.CarbonVoid;
+                _sVanillaFeedBd.color = gameFeedOn ? acc : WsoTheme.FrameMuted;
+                _sVanillaFeedTxt.text = ru ? (gameFeedOn ? "\u0418\u0413\u0420. \u0424\u0418\u0414: \u0412\u041A\u041B" : "\u0418\u0413\u0420. \u0424\u0418\u0414: \u0412\u042B\u041A\u041B") : (gameFeedOn ? "GAME FEED: ON" : "GAME FEED: OFF");
+                _sVanillaFeedTxt.color = gameFeedOn ? WsoTheme.TextPrimary : WsoTheme.TextSub;
             }
 
             _sHintHdr.text = ru ? "СПРАВКА ПО УПРАВЛЕНИЮ" : "CONTROLS REFERENCE";

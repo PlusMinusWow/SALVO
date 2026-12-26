@@ -120,8 +120,8 @@ namespace SALVO
             EdgeGlowStripV = MakeEdgeGlowStripV(4, 64);
 
             // HUD & Wheel overlays
-            BracketCorner = MakeBracketCorner(48, 3.4f);
-            PreLockDiamond = MakePreLockDiamond(48, 3.2f);
+            BracketCorner = MakeBracketCorner(48, 4.2f);
+            PreLockDiamond = MakePreLockDiamond(48, 3.8f);
             NotchChevron = MakeNotchChevron(64);
             JamArc = MakeJamArc(64);
             RadialWedge5 = MakeRadialWedge5(512, false, 0f);
@@ -694,7 +694,7 @@ namespace SALVO
                     // Top-left L-bracket (y near size, x near 0)
                     float dTop = SdBox(p, new Vector2(armLen * 0.5f + 1f, size - 1f - half), new Vector2(armLen * 0.5f, half));
                     float dLeft = SdBox(p, new Vector2(1f + half, size - 1f - armLen * 0.5f), new Vector2(half, armLen * 0.5f));
-                    pixels[y * size + x] = WhiteA(GlowFill(Mathf.Min(dTop, dLeft), 4.6f));
+                    pixels[y * size + x] = WhiteA(GlowFill(Mathf.Min(dTop, dLeft), 4.8f, 0.52f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);
@@ -720,7 +720,7 @@ namespace SALVO
                     float d3 = SdSegment(p, bot, left);
                     float d4 = SdSegment(p, left, top);
                     float d = Mathf.Min(Mathf.Min(d1, d2), Mathf.Min(d3, d4));
-                    pixels[y * size + x] = WhiteA(GlowStroke(d, strokeHalf, 4.4f, 0.36f, 0.6f));
+                    pixels[y * size + x] = WhiteA(GlowStroke(d, strokeHalf, 4.6f, 0.54f, 0.6f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);
@@ -1525,14 +1525,14 @@ namespace SALVO
                     var p = new Vector2((x + 0.5f) / size, (y + 0.5f) / size);
                     float dx = Mathf.Abs(p.x - 0.5f);
                     float dy = Mathf.Abs(p.y - 0.5f);
-                    float boxDist = Mathf.Abs(Mathf.Max(dx, dy) - 0.37f) - 0.024f;
+                    float boxDist = Mathf.Abs(Mathf.Max(dx, dy) - 0.37f) - 0.032f;
                     // Classic Ace Combat subtle inward mid-edge crosshair ticks
-                    float tTop = SdSegment(p, new Vector2(0.5f, 0.87f), new Vector2(0.5f, 0.77f)) - 0.020f;
-                    float tBot = SdSegment(p, new Vector2(0.5f, 0.13f), new Vector2(0.5f, 0.23f)) - 0.020f;
-                    float tLft = SdSegment(p, new Vector2(0.13f, 0.5f), new Vector2(0.23f, 0.5f)) - 0.020f;
-                    float tRgt = SdSegment(p, new Vector2(0.87f, 0.5f), new Vector2(0.77f, 0.5f)) - 0.020f;
+                    float tTop = SdSegment(p, new Vector2(0.5f, 0.87f), new Vector2(0.5f, 0.76f)) - 0.026f;
+                    float tBot = SdSegment(p, new Vector2(0.5f, 0.13f), new Vector2(0.5f, 0.24f)) - 0.026f;
+                    float tLft = SdSegment(p, new Vector2(0.13f, 0.5f), new Vector2(0.24f, 0.5f)) - 0.026f;
+                    float tRgt = SdSegment(p, new Vector2(0.87f, 0.5f), new Vector2(0.76f, 0.5f)) - 0.026f;
                     float d = Mathf.Min(boxDist, Mathf.Min(Mathf.Min(tTop, tBot), Mathf.Min(tLft, tRgt)));
-                    pixels[y * size + x] = WhiteA(GlowStroke(d * size, 0.0f, 3.4f, 0.32f, 0.72f));
+                    pixels[y * size + x] = WhiteA(GlowFill(d * size, 4.4f, 0.56f, 0.72f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);
@@ -1552,8 +1552,8 @@ namespace SALVO
                     float e1 = SdSegment(p, top, bl);
                     float e2 = SdSegment(p, top, br);
                     float e3 = SdSegment(p, bl, br);
-                    float d = Mathf.Min(e1, Mathf.Min(e2, e3)) - 0.026f;
-                    pixels[y * size + x] = WhiteA(GlowStroke(d * size, 0.0f, 3.4f, 0.32f, 0.72f));
+                    float d = Mathf.Min(e1, Mathf.Min(e2, e3)) - 0.032f;
+                    pixels[y * size + x] = WhiteA(GlowFill(d * size, 4.4f, 0.56f, 0.72f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);
@@ -1575,8 +1575,8 @@ namespace SALVO
                     float e2 = SdSegment(p, r, b);
                     float e3 = SdSegment(p, b, l);
                     float e4 = SdSegment(p, l, t);
-                    float d = Mathf.Min(Mathf.Min(e1, e2), Mathf.Min(e3, e4)) - 0.026f;
-                    pixels[y * size + x] = WhiteA(GlowStroke(d * size, 0.0f, 3.4f, 0.32f, 0.72f));
+                    float d = Mathf.Min(Mathf.Min(e1, e2), Mathf.Min(e3, e4)) - 0.032f;
+                    pixels[y * size + x] = WhiteA(GlowFill(d * size, 4.4f, 0.56f, 0.72f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);

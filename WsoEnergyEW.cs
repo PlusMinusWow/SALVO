@@ -211,6 +211,7 @@ namespace SALVO
         public bool HasPowerSupply { get; private set; }
         public bool SuggestRadarOffForCharge { get; private set; }
 
+        public Action<Aircraft, Unit, string> OnLaserKill;
         public Unit LaserTargetRef { get; private set; }
         public int LaserTier { get; private set; }
         public bool LaserCriticalBusy { get; private set; }
@@ -417,6 +418,7 @@ namespace SALVO
                     wasMissile ? "PD KILL" : "LASER KILL",
                     wasMissile ? "ПЕРЕХВАТ" : "ЛАЗЕР: СБИТ",
                     tgtName, tgtName);
+                try { OnLaserKill?.Invoke(ac, _prevLaserTarget, "LASER"); } catch { }
                 _prevLaserTarget = null;
                 _prevLaserTargetName = "";
             }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
@@ -12,11 +12,12 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.0.1";
 
         internal static new ManualLogSource Logger;
 
         private ConfigEntry<bool>             _enabled;
+        private ConfigEntry<bool>             _wsoArmed;
         private ConfigEntry<Language>         _language;
         private ConfigEntry<Doctrine>         _doctrine;
         private ConfigEntry<string>           _activePreset;
@@ -50,6 +51,7 @@ namespace SALVO
         private ConfigEntry<bool>             _hudAtTop;
         private ConfigEntry<bool>             _showCombatStreak;
         private ConfigEntry<bool>             _showKillFeed;
+        private ConfigEntry<bool>             _hideVanillaKillFeed;
         private ConfigEntry<int>              _mfdScale;
         private ConfigEntry<bool>             _tutorialCompleted;
         private ConfigEntry<bool>             _showPanel;
@@ -122,6 +124,8 @@ namespace SALVO
             Logger = base.Logger;
 
             _enabled            = Config.Bind("General", "Enabled", true, "Master switch.");
+            _wsoArmed           = Config.Bind("General", "WsoArmed", false, "Remember WSO ARMED / SAFE state across sorties and game restarts (still stays safe on the ground < 4 m AGL and passive in MP client mode).");
+            _armed              = _wsoArmed.Value;
             _language           = Config.Bind("General", "Language", Language.English, "Overlay language. English is default; Russian available.");
             _doctrine           = Config.Bind("General", "Doctrine", Doctrine.AirFirst, "Active targeting doctrine.");
             _activePreset       = Config.Bind("General", "ActivePreset", "AirFirst", "Active weapon range preset (built-in doctrine or custom profile).");
@@ -171,6 +175,7 @@ namespace SALVO
             _hudAtTop           = Config.Bind("Visual",  "HudAtTop", true, "Place combat HUD strip near upper eye-line instead of bottom edge.");
             _showCombatStreak   = Config.Bind("Visual",  "ShowCombatStreak", true, "Show borderless combat streak rank & decay bar under CAPACITOR.");
             _showKillFeed       = Config.Bind("Visual",  "ShowKillFeed", true, "Show compact kill-feed right of minimap.");
+            _hideVanillaKillFeed = Config.Bind("Visual", "HideVanillaKillFeed", false, "Hide Nuclear Option's built-in kill-feed lines (keeps chat & objectives intact).");
             _mfdScale           = Config.Bind("Visual",  "MfdScale", 100, new ConfigDescription("MFD interface scale percent (80-120).", new AcceptableValueRange<int>(80, 120)));
             _tutorialCompleted  = Config.Bind("General", "TutorialCompleted", false, "True once the quick 5-step onboarding tour has been completed or skipped.");
             WsoTheme.CurrentAccent = _accentPreset.Value;
@@ -210,6 +215,7 @@ namespace SALVO
                 WsoFireControl.LogReflectionHealth();
                 _defense     = new WsoDefense();
                 _energyEw    = new WsoEnergyEW();
+                _energyEw.OnLaserKill += (ownerAc, victim, wpn) => _learner?.NotifyDirectPlayerKill(ownerAc, victim, wpn, false);
                 _resupply    = new WsoResupply();
                 _mapOverlay  = new WsoMapOverlay();
                 _advisor     = new WsoAdvisor();
@@ -217,7 +223,7 @@ namespace SALVO
                 _flightRecorder = new WsoFlightRecorder(_flightRecorderCfg.Value);
                 _learner     = new WsoAdaptiveLearner();
                 _pilotStats  = new WsoPilotStats();
-                _pilotStats.OnPlayerKill += (cat, wpn, name, isGun) => _nativeUi?.NotifyKill(cat, wpn, name, isGun);
+                _pilotStats.OnPlayerKill += ev => _nativeUi?.NotifyKill(ev);
                 _learner.PilotStats = _pilotStats;
                 _nativeUi    = new WsoNativeUI
                 {
@@ -317,6 +323,8 @@ namespace SALVO
                     SetShowCombatStreak = v => _showCombatStreak.Value = v,
                     GetShowKillFeed = () => _showKillFeed.Value,
                     SetShowKillFeed = v => _showKillFeed.Value = v,
+                    GetHideVanillaKillFeed = () => _hideVanillaKillFeed.Value,
+                    SetHideVanillaKillFeed = v => _hideVanillaKillFeed.Value = v,
                     GetTutorialCompleted = () => _tutorialCompleted.Value,
                     SetTutorialCompleted = v => _tutorialCompleted.Value = v,
                     GetWsoArmed = () => _armed,
@@ -362,8 +370,21 @@ namespace SALVO
             }
         }
 
+        private void FixedUpdate()
+        {
+            if (_enabled != null && _enabled.Value && _local != null && !_local.disabled && !_local.IsClientOnly)
+                _defense?.EnforceAutoThrottle(_local);
+        }
+
+        private void LateUpdate()
+        {
+            if (_enabled != null && _enabled.Value && _local != null && !_local.disabled && !_local.IsClientOnly)
+                _defense?.EnforceAutoThrottle(_local);
+        }
+
         private void OnApplicationQuit()
         {
+            try { Config.Save(); } catch { }
             try { _companion?.Dispose(); } catch (Exception ex) { Logger?.LogWarning($"[SALVO] OnApplicationQuit companion: {ex.Message}"); }
             try { _pilotStats?.Shutdown(); } catch (Exception ex) { Logger?.LogWarning($"[SALVO] OnApplicationQuit pilotStats: {ex.Message}"); }
             try { _learner?.Shutdown(); } catch (Exception ex) { Logger?.LogWarning($"[SALVO] OnApplicationQuit learner: {ex.Message}"); }
@@ -373,6 +394,7 @@ namespace SALVO
 
         private void OnDestroy()
         {
+            try { Config.Save(); } catch { }
             try { CloseEditor(); } catch (Exception ex) { Logger?.LogWarning($"[SALVO] OnDestroy CloseEditor: {ex.Message}"); }
             try { _mapOverlay?.Dispose(); } catch (Exception ex) { Logger?.LogWarning($"[SALVO] OnDestroy mapOverlay: {ex.Message}"); }
             try { WsoUiEvents.Clear(); } catch (Exception ex) { Logger?.LogWarning($"[SALVO] OnDestroy uiEvents: {ex.Message}"); }
@@ -455,8 +477,8 @@ namespace SALVO
             }
             if (!ReferenceEquals(prevLocal, _local))
             {
-                // New aircraft (or death): never keep auto-fire armed into a fresh airframe.
-                _armed = false;
+                // Keep player's chosen ARMED/SAFE state across sorties; ground (<4 m AGL) and MP-client guards still apply.
+                _armed = _wsoArmed != null && _wsoArmed.Value;
                 _nativeUi?.ResetSortieOverlays();
             }
             // A priority zone is valid only for the mission it was placed in.
@@ -806,6 +828,8 @@ namespace SALVO
                 return;
             }
             _armed = !_armed;
+            if (_wsoArmed != null) _wsoArmed.Value = _armed;
+            try { Config.Save(); } catch { }
             Logger.LogInfo($"[{WsoTheme.BrandName}] {(_armed ? "ARMED" : "SAFE")}");
             if (_armed)
                 WsoUiEvents.Push(CalloutKind.State, $"{WsoTheme.HudCallsign} ONLINE // WEAPONS FREE", $"{WsoTheme.HudCallsign} АКТИВЕН // ОГОНЬ РАЗРЕШЕН", "AUTO-ENGAGE ENABLED", "АВТОПУСК ВКЛЮЧЕН");
@@ -850,6 +874,7 @@ namespace SALVO
         {
             if (!_editorOpen) return;
             _editorOpen = false;
+            try { Config.Save(); } catch { }
             _nativeUi?.SetMfdVisible(false);
             try
             {

@@ -107,6 +107,8 @@ namespace SALVO
         public Action<bool> SetShowCombatStreak;
         public Func<bool> GetShowKillFeed;
         public Action<bool> SetShowKillFeed;
+        public Func<bool> GetHideVanillaKillFeed;
+        public Action<bool> SetHideVanillaKillFeed;
         public Func<bool> GetTutorialCompleted;
         public Action<bool> SetTutorialCompleted;
         public Func<bool> GetWsoArmed;
@@ -305,6 +307,12 @@ namespace SALVO
                         SetShowKillFeed?.Invoke(v);
                         if (_hud != null) _hud.ShowKillFeed = v;
                     },
+                    GetHideVanillaKillFeed = GetHideVanillaKillFeed,
+                    SetHideVanillaKillFeed = v =>
+                    {
+                        SetHideVanillaKillFeed?.Invoke(v);
+                        if (_hud != null) _hud.HideVanillaKillFeed = v;
+                    },
                     GetTutorialCompleted = GetTutorialCompleted,
                     SetTutorialCompleted = SetTutorialCompleted,
                     GetWsoArmed = GetWsoArmed,
@@ -357,9 +365,9 @@ namespace SALVO
             }
         }
 
-        public void NotifyKill(TargetCategory cat, string weaponCode, string targetName, bool isGun)
+        public void NotifyKill(WsoPilotStats.KillFeedEvent ev)
         {
-            _hud?.NotifyKill(cat, weaponCode, targetName, isGun);
+            _hud?.NotifyKill(ev, GetStore?.Invoke());
         }
 
         public void ResetSortieOverlays()
@@ -395,6 +403,7 @@ namespace SALVO
                 if (GetHudAtTop != null) WsoTheme.HudAtTop = GetHudAtTop();
                 if (GetShowCombatStreak != null) _hud.ShowCombatStreak = GetShowCombatStreak();
                 if (GetShowKillFeed != null) _hud.ShowKillFeed = GetShowKillFeed();
+                if (GetHideVanillaKillFeed != null) _hud.HideVanillaKillFeed = GetHideVanillaKillFeed();
             }
             _mfd?.SetVisible(visible);
         }
@@ -453,6 +462,7 @@ namespace SALVO
                 if (GetHudAtTop != null) WsoTheme.HudAtTop = GetHudAtTop();
                 if (GetShowCombatStreak != null) _hud.ShowCombatStreak = GetShowCombatStreak();
                 if (GetShowKillFeed != null) _hud.ShowKillFeed = GetShowKillFeed();
+                if (GetHideVanillaKillFeed != null) _hud.HideVanillaKillFeed = GetHideVanillaKillFeed();
             }
 
             _hud?.UpdateVisuals(

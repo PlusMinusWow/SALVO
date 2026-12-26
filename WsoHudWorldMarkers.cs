@@ -153,9 +153,9 @@ namespace SALVO
                 var trRt = tagRow.GetComponent<RectTransform>();
                 trRt.anchorMin = new Vector2(0.5f, 0.5f);
                 trRt.anchorMax = new Vector2(0.5f, 0.5f);
-                trRt.pivot = new Vector2(0.5f, 1f);
-                trRt.anchoredPosition = new Vector2(0f, -18f);
-                trRt.sizeDelta = new Vector2(130f, 14f);
+                trRt.pivot = new Vector2(0.5f, 0.5f);
+                trRt.anchoredPosition = new Vector2(23f, 0f);
+                trRt.sizeDelta = Vector2.zero;
 
                 // No dark pill backing on world markers: pure neon icon + text only.
                 var symImg = WsoTheme.CreateImage(tagRow.transform, "Sym", WsoProceduralSprites.CatMissile, WsoTheme.WorldAmber);
@@ -197,7 +197,8 @@ namespace SALVO
                     LastDistTenths = -1,
                     LastTtiSec = -1,
                     LastPdMerged = false,
-                    HasDistCache = false
+                    HasDistCache = false,
+                    LastAlign = -1
                 };
             }
 
@@ -220,7 +221,7 @@ namespace SALVO
             _plannedIntentIcon.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _plannedIntentIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _plannedIntentIcon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(0f, -26f);
+            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(31f, 0f);
             _plannedIntentIcon.rectTransform.sizeDelta = new Vector2(14f, 14f);
             _plannedIntentIcon.gameObject.SetActive(false);
 
@@ -230,17 +231,17 @@ namespace SALVO
             _plannedLabel.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _plannedLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _plannedLabel.rectTransform.pivot = new Vector2(0f, 0.5f);
-            _plannedLabel.rectTransform.anchoredPosition = new Vector2(0f, -26f);
+            _plannedLabel.rectTransform.anchoredPosition = new Vector2(41f, 0f);
             _plannedLabel.rectTransform.sizeDelta = new Vector2(122f, 14f);
 
-            // Explicit "! <reason>" line above the diamond (priority zone / close threat / SAM / ...).
+            // Explicit "! <reason>" line cleanly above vanilla unit name (+20px).
             _plannedReasonLabel = TrackText(WsoTheme.CreateText(_plannedRoot.transform, "Why", "", 10f, WsoTheme.WorldAmber, TextAlignmentOptions.Center, _font));
             _plannedReasonLabel.textWrappingMode = TextWrappingModes.NoWrap;
             _plannedReasonLabel.fontStyle = FontStyles.Bold;
             _plannedReasonLabel.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _plannedReasonLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _plannedReasonLabel.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            _plannedReasonLabel.rectTransform.anchoredPosition = new Vector2(0f, 28f);
+            _plannedReasonLabel.rectTransform.anchoredPosition = new Vector2(0f, 36f);
             _plannedReasonLabel.rectTransform.sizeDelta = new Vector2(122f, 14f);
             _plannedReasonLabel.gameObject.SetActive(false);
 
@@ -516,14 +517,20 @@ namespace SALVO
                 ref var req = ref _markerReqs[r];
                 int slotIdx = _reqToSlot[r];
 
-                if (req.HasLabel || !string.IsNullOrEmpty(req.ReasonTag)) SeparateTag(req.Pt);
-                else _pendingTagOffsetY = 0f;
+                if (req.HasLabel || !string.IsNullOrEmpty(req.ReasonTag))
+                    SeparateTag2D(req.Pt, r, !req.IsIncoming);
+                else
+                {
+                    _pendingTagOffset = new Vector2(21f, 0f);
+                    _pendingTagAlign = 0;
+                    _pendingTagCrowded = false;
+                }
 
-                string label = req.Label;
-                if (req.IsIncoming)
+                string label = _pendingTagCrowded ? string.Empty : req.Label;
+                if (!_pendingTagCrowded && req.IsIncoming)
                     label = IncomingLabel(slotIdx, in req);
 
-                SetBracketSlot(slotIdx, req.Pt, req.TargetId, req.Col, req.Symbol, label, req.ReasonTag);
+                SetBracketSlot(slotIdx, req.Pt, req.TargetId, req.Col, req.Symbol, label, _pendingTagCrowded ? null : req.ReasonTag);
             }
 
             // Recycle every slot that this frame's reqs did not claim.
@@ -643,20 +650,17 @@ namespace SALVO
 
                         if (hasIcon && hasTxt)
                         {
-                            float tw = Mathf.Min(140f, _plannedLabel.preferredWidth);
-                            float totalW = 16f + 3f + tw;
-                            float leftX = -totalW * 0.5f;
-                            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(leftX + 8f, -30f);
-                            _plannedLabel.rectTransform.anchoredPosition = new Vector2(leftX + 19f, -30f);
+                            // Place intent icon + weapon/action to the RIGHT of diamond (clears vanilla distance below).
+                            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(31f, 0f);
+                            _plannedLabel.rectTransform.anchoredPosition = new Vector2(41f, 0f);
                         }
                         else if (hasIcon)
                         {
-                            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(0f, -30f);
+                            _plannedIntentIcon.rectTransform.anchoredPosition = new Vector2(31f, 0f);
                         }
                         else if (hasTxt)
                         {
-                            float tw = Mathf.Min(140f, _plannedLabel.preferredWidth);
-                            _plannedLabel.rectTransform.anchoredPosition = new Vector2(-tw * 0.5f, -30f);
+                            _plannedLabel.rectTransform.anchoredPosition = new Vector2(24f, 0f);
                         }
                     }
 
@@ -792,9 +796,8 @@ namespace SALVO
             if (slot.Rt.localScale != Vector3.one) slot.Rt.localScale = Vector3.one;
             if (slot.TagRow != null)
             {
-                Vector2 tagPos = new Vector2(0f, -21f + _pendingTagOffsetY);
-                if ((slot.TagRow.anchoredPosition - tagPos).sqrMagnitude > 0.25f)
-                    slot.TagRow.anchoredPosition = tagPos;
+                if ((slot.TagRow.anchoredPosition - _pendingTagOffset).sqrMagnitude > 0.25f)
+                    slot.TagRow.anchoredPosition = _pendingTagOffset;
             }
 
             if (slot.LastColor != col)
@@ -846,9 +849,10 @@ namespace SALVO
                 else slot.LastComposedLabel = reasonTag + " " + baseLabel;
             }
             string composedLabel = slot.LastComposedLabel;
-            if (!string.Equals(slot.LastText, composedLabel, StringComparison.Ordinal))
+            if (!string.Equals(slot.LastText, composedLabel, StringComparison.Ordinal) || slot.LastAlign != _pendingTagAlign)
             {
                 slot.LastText = composedLabel;
+                slot.LastAlign = _pendingTagAlign;
                 slot.Label.text = composedLabel;
 
                 bool hasLabel = !string.IsNullOrEmpty(composedLabel);
@@ -856,17 +860,38 @@ namespace SALVO
 
                 if (hasLabel)
                 {
-                    // Re-center icon + text pair inside MiniTag only when text actually changes (zero GC).
-                    float tw = Mathf.Min(132f, slot.Label.preferredWidth);
-                    float totalW = 19f + 3f + tw;
-                    float leftX = -totalW * 0.5f;
-                    slot.Symbol.rectTransform.anchoredPosition = new Vector2(leftX + 9.5f, 0f);
-                    slot.Label.rectTransform.anchoredPosition = new Vector2(leftX + 22f, 0f);
+                    if (_pendingTagAlign == 0)
+                    {
+                        // Right of reticle (clears vanilla top unit name & bottom distance).
+                        slot.Label.rectTransform.pivot = new Vector2(0f, 0.5f);
+                        slot.Label.alignment = TextAlignmentOptions.MidlineLeft;
+                        slot.Symbol.rectTransform.anchoredPosition = new Vector2(8f, 0f);
+                        slot.Label.rectTransform.anchoredPosition = new Vector2(20f, 0f);
+                    }
+                    else if (_pendingTagAlign == 1)
+                    {
+                        // Left of reticle, right-aligned.
+                        slot.Label.rectTransform.pivot = new Vector2(1f, 0.5f);
+                        slot.Label.alignment = TextAlignmentOptions.MidlineRight;
+                        slot.Symbol.rectTransform.anchoredPosition = new Vector2(-8f, 0f);
+                        slot.Label.rectTransform.anchoredPosition = new Vector2(-20f, 0f);
+                    }
+                    else
+                    {
+                        // Centered cleanly below (-36) or above (+36).
+                        slot.Label.rectTransform.pivot = new Vector2(0f, 0.5f);
+                        slot.Label.alignment = TextAlignmentOptions.MidlineLeft;
+                        float tw = Mathf.Min(132f, slot.Label.preferredWidth);
+                        float totalW = 19f + 3f + tw;
+                        float leftX = -totalW * 0.5f;
+                        slot.Symbol.rectTransform.anchoredPosition = new Vector2(leftX + 9.5f, 0f);
+                        slot.Label.rectTransform.anchoredPosition = new Vector2(leftX + 22f, 0f);
+                    }
                 }
                 else
                 {
-                    // Icon-only marker: symbol perfectly centered, no pill, no label.
-                    slot.Symbol.rectTransform.anchoredPosition = Vector2.zero;
+                    // Icon-only marker: symbol cleanly placed beside reticle (never colliding with vanilla text).
+                    slot.Symbol.rectTransform.anchoredPosition = _pendingTagAlign == 1 ? new Vector2(-8f, 0f) : new Vector2(8f, 0f);
                 }
             }
         }

@@ -155,6 +155,7 @@ namespace SALVO
             public int LastTtiSec;
             public bool LastPdMerged;
             public bool HasDistCache;
+            public int LastAlign;
         }
 
         // One frame's marker request, collected before stable slot binding.
@@ -179,7 +180,9 @@ namespace SALVO
         private readonly LockBracketSlot[] _brackets = new LockBracketSlot[BracketPoolSize];
         private readonly Vector2[] _placedTags = new Vector2[PlacedTagsCap];
         private int _placedTagCount;
-        private float _pendingTagOffsetY;
+        private Vector2 _pendingTagOffset;
+        private int _pendingTagAlign;
+        private bool _pendingTagCrowded;
 
         // Pre-allocated stable-binding scratch (zero per-frame allocations).
         private readonly WorldMarkerReq[] _markerReqs = new WorldMarkerReq[BracketPoolSize];
@@ -856,31 +859,76 @@ namespace SALVO
             }
         }
 
-        private Vector2 SeparateTag(Vector2 pt)
+        private static readonly Vector2[] TagCandOffsets =
         {
-            // Keep the bracket exactly on the target: resolve label collisions by
-            // shifting only the MiniTag row, never the lock box itself.
-            float offsetY = 0f;
-            for (int attempt = 0; attempt < 6; attempt++)
+            new Vector2( 23f,   0f), // 0: right of reticle (clears vanilla top/bottom text)
+            new Vector2( 23f,  15f), // 1: right-up
+            new Vector2( 23f, -15f), // 2: right-down
+            new Vector2(-23f,   0f), // 3: left of reticle (right-aligned)
+            new Vector2(  0f, -36f), // 4: centered cleanly below vanilla distance
+            new Vector2(  0f,  36f)  // 5: centered cleanly above vanilla unit name
+        };
+        private static readonly int[] TagCandAligns = { 0, 0, 0, 1, 2, 2 };
+        private static readonly Vector2[] TagCandCenters =
+        {
+            new Vector2( 70f,   0f),
+            new Vector2( 70f,  15f),
+            new Vector2( 70f, -15f),
+            new Vector2(-70f,   0f),
+            new Vector2(  0f, -36f),
+            new Vector2(  0f,  36f)
+        };
+
+        private void SeparateTag2D(Vector2 pt, int selfReqIdx, bool allowCrowdedCollapse)
+        {
+            _pendingTagCrowded = false;
+            int chosen = -1;
+            for (int c = 0; c < TagCandOffsets.Length; c++)
             {
+                Vector2 center = pt + TagCandCenters[c];
                 bool collided = false;
-                Vector2 test = pt + new Vector2(0f, offsetY);
                 for (int j = 0; j < _placedTagCount; j++)
                 {
-                    if (Mathf.Abs(_placedTags[j].x - test.x) < TagSeparationX &&
-                        Mathf.Abs(_placedTags[j].y - test.y) < TagSeparationY)
+                    if (Mathf.Abs(_placedTags[j].x - center.x) < 96f &&
+                        Mathf.Abs(_placedTags[j].y - center.y) < 15f)
                     {
                         collided = true;
                         break;
                     }
                 }
-                if (!collided) break;
-                offsetY -= 16f;
+                if (!collided)
+                {
+                    for (int m = 0; m < _reqCount; m++)
+                    {
+                        if (m == selfReqIdx) continue;
+                        Vector2 mp = _markerReqs[m].Pt;
+                        if (Mathf.Abs(mp.x - center.x) < 38f &&
+                            Mathf.Abs(mp.y - center.y) < 24f)
+                        {
+                            collided = true;
+                            break;
+                        }
+                    }
+                }
+                if (!collided) { chosen = c; break; }
             }
-            _pendingTagOffsetY = offsetY;
+
+            if (chosen < 0)
+            {
+                if (allowCrowdedCollapse)
+                {
+                    _pendingTagOffset = new Vector2(21f, 0f);
+                    _pendingTagAlign = 0;
+                    _pendingTagCrowded = true;
+                    return;
+                }
+                chosen = 4; // Incoming threat countdown always stays visible cleanly below distance.
+            }
+
+            _pendingTagOffset = TagCandOffsets[chosen];
+            _pendingTagAlign = TagCandAligns[chosen];
             if (_placedTagCount < PlacedTagsCap)
-                _placedTags[_placedTagCount++] = pt + new Vector2(0f, offsetY);
-            return pt;
+                _placedTags[_placedTagCount++] = pt + TagCandCenters[chosen];
         }
 
         // =====================================================================

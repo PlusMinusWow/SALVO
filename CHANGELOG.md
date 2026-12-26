@@ -2,6 +2,20 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.1]
+
+Kill-Feed visual & clarity update based on player feedback.
+
+### Changed
+- **Compact, centered Kill-Feed:** shifted right of the minimap edge, scaled cleanly (`22px` rows), and vertically centered along one line.
+- **Right-facing transparent weapon silhouettes:** replaced the `->` text arrow with the exact weapon's clean transparent silhouette (mirrored right, bright white contrast; rare modded weapons without an icon fall back cleanly to their short code).
+- **Native icons, two-way kills, upsets & nuke/base events:** switched attacker and target icons to Nuclear Option's built-in unit icons, added destroyed **missile** intercepts (Laser PD, AAM, Gun), two-way player events (including when a bot/SAM shoots down a player), **gold/violet underdog bot upsets** (`David vs Goliath`), and collapsed **nuclear strikes / destroyed airbases** into a single summary row instead of blast spam. Regular bot-vs-bot kills stay in the vanilla feed.
+- **Vanilla game feed toggle (`4. SETTINGS`):** added `GAME FEED: ON/OFF` to cleanly hide Nuclear Option's built-in kill-feed lines without touching chat or mission objectives.
+- **Brighter neon world markers & cluster-safe layout:** boosted all `World*` marker hues (vivid orange `#FFB81A`), fixed SDF reticle glow, and moved marker tags to a 6-slot 2D right-side layout that clears vanilla top/bottom text and collapses dense 5–10 target clusters cleanly.
+- **IR Auto-Throttle fix:** properly handles `PlayerSettings.throttleUseNegative` (`-1..+1` scale) and enforces the cut in `FixedUpdate()` so throttle truly drops to `0%` and restores cleanly afterward.
+- **Honest Assist & Splash-Weapon Attribution:** resolves the true top-damage killer so enemy kills finished by an allied bot after you damaged them appear as soft-cyan `ASSIST` / `АССИСТ` rows (never falsely credited as `GUN` or inflating kills/Combat Streak), while bomb and missile splash kills resolve to the actual detonated weapon silhouette.
+- **Persistent `ARMED` & Upgrade-Safe Settings:** remembers your manual `ARMED / SAFE` (`[2]`) state across sorties and restarts (still safely locked `< 4 m` AGL on the ground and passive on MP clients), reinforces IR auto-throttle in `LateUpdate()` against accidental throttle nudges, and flushes `Config.Save()` cleanly without resetting existing settings or tutorial completion on mod updates.
+
 ## [1.0.0]
 
 Initial release for **Nuclear Option** (`0.35.4+`, BepInEx 5.x, single DLL, zero external assets).

@@ -115,6 +115,8 @@ namespace SALVO
         public Action<bool> SetShowCombatStreak;
         public Func<bool> GetShowKillFeed;
         public Action<bool> SetShowKillFeed;
+        public Func<bool> GetHideVanillaKillFeed;
+        public Action<bool> SetHideVanillaKillFeed;
         public Func<bool> GetTutorialCompleted;
         public Action<bool> SetTutorialCompleted;
         public Func<bool> GetWsoArmed;
@@ -892,8 +894,6 @@ namespace SALVO
             }
             return _overlays != null && _overlays.TryHandleEscape();
         }
-
-
 
         public void SetActiveTab(int tab) => SetActiveTab(tab, true);
 

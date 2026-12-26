@@ -77,7 +77,8 @@ namespace SALVO
         private bool _lastNotchUsedRadarSource;
         public bool SuggestCutThrottleForIr { get; private set; }
         public bool AutoThrottleActive { get; private set; }
-        private float _savedIrThrottle = -1f;
+        private bool _hasSavedIrThrottle;
+        private float _savedIrThrottle;
         private float _irThrottleHoldUntil;
         private PersistentID _notchLockId;
         private float _notchLockUntil;
@@ -108,6 +109,8 @@ namespace SALVO
 
         private static readonly FieldInfo FieldSimulatedThrottle =
             typeof(PilotPlayerState).GetField("simulatedThrottle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        private static readonly FieldInfo FieldCollective =
+            typeof(PilotPlayerState).GetField("collective", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
         private static PilotPlayerState TryGetPlayerState(Aircraft ac)
         {
@@ -115,29 +118,62 @@ namespace SALVO
             for (int i = 0; i < ac.pilots.Length; i++)
             {
                 var p = ac.pilots[i];
-                if (p != null && p.playerControlled)
-                    return p.playerState ?? (p.currentState as PilotPlayerState);
+                if (p == null) continue;
+                var pps = (p.currentState as PilotPlayerState) ?? p.playerState;
+                if (pps != null) return pps;
             }
             return null;
+        }
+
+        private static float ComputeZeroSimThrottle(PilotPlayerState pps)
+        {
+            bool useNeg = PlayerSettings.throttleUseNegative;
+            bool invCol = false;
+            try
+            {
+                invCol = pps != null && FieldCollective != null && (bool)FieldCollective.GetValue(pps) && PlayerSettings.invertCollective;
+            }
+            catch { }
+            return invCol ? 1f : (useNeg ? -1f : 0f);
+        }
+
+        private static void ApplyThrottleValue(Aircraft ac, PilotPlayerState pps, float simVal, float inputVal)
+        {
+            try
+            {
+                if (pps != null && FieldSimulatedThrottle != null)
+                    FieldSimulatedThrottle.SetValue(pps, simVal);
+            }
+            catch { }
+            try
+            {
+                var inputs = ac != null ? ac.GetInputs() : null;
+                if (inputs != null) inputs.throttle = inputVal;
+            }
+            catch { }
+        }
+
+        public void EnforceAutoThrottle(Aircraft ac)
+        {
+            if (!AutoThrottleActive || ac == null || ac.disabled) return;
+            var pps = TryGetPlayerState(ac);
+            ApplyThrottleValue(ac, pps, ComputeZeroSimThrottle(pps), 0f);
         }
 
         private void ReleaseAutoThrottle(Aircraft ac)
         {
             if (!AutoThrottleActive) return;
-            if (ac != null && !ac.disabled && _savedIrThrottle >= 0f)
+            if (ac != null && !ac.disabled && _hasSavedIrThrottle)
             {
-                try
-                {
-                    var pps = TryGetPlayerState(ac);
-                    if (pps != null && FieldSimulatedThrottle != null)
-                        FieldSimulatedThrottle.SetValue(pps, _savedIrThrottle);
-                    var inputs = ac.GetInputs();
-                    if (inputs != null) inputs.throttle = _savedIrThrottle;
-                }
-                catch { }
+                var pps = TryGetPlayerState(ac);
+                float restoredInput = PlayerSettings.throttleUseNegative
+                    ? Mathf.Clamp01(0.5f * (_savedIrThrottle + 1f))
+                    : Mathf.Clamp01(_savedIrThrottle);
+                ApplyThrottleValue(ac, pps, _savedIrThrottle, restoredInput);
             }
             AutoThrottleActive = false;
-            _savedIrThrottle = -1f;
+            _hasSavedIrThrottle = false;
+            _savedIrThrottle = 0f;
             _irThrottleHoldUntil = 0f;
         }
 
@@ -410,7 +446,8 @@ namespace SALVO
             if (ac != null && _lastAc != ac)
             {
                 AutoThrottleActive = false;
-                _savedIrThrottle = -1f;
+                _hasSavedIrThrottle = false;
+                _savedIrThrottle = 0f;
                 _irThrottleHoldUntil = 0f;
                 _lastAc = ac;
                 LastThreatName = "";
@@ -429,7 +466,8 @@ namespace SALVO
             if (ac == null || ac.disabled)
             {
                 AutoThrottleActive = false;
-                _savedIrThrottle = -1f;
+                _hasSavedIrThrottle = false;
+                _savedIrThrottle = 0f;
                 _irThrottleHoldUntil = 0f;
                 // A hit on us resolves every ECM engagement still in flight: learn the
                 // window that failed (only missiles we actually jammed, inside 1.2 km).
@@ -471,15 +509,8 @@ namespace SALVO
                     }
                     else
                     {
-                        try
-                        {
-                            var pps = TryGetPlayerState(ac);
-                            if (pps != null && FieldSimulatedThrottle != null)
-                                FieldSimulatedThrottle.SetValue(pps, 0f);
-                            var inputs = ac.GetInputs();
-                            if (inputs != null) inputs.throttle = 0f;
-                        }
-                        catch { }
+                        var pps = TryGetPlayerState(ac);
+                        ApplyThrottleValue(ac, pps, ComputeZeroSimThrottle(pps), 0f);
                     }
                 }
                 _alertedThreats.Clear();
@@ -677,19 +708,25 @@ namespace SALVO
                     {
                         var pps = TryGetPlayerState(ac);
                         var inputs = ac.GetInputs();
-                        if (inputs != null)
+                        if (pps != null || inputs != null)
                         {
                             if (!AutoThrottleActive)
                             {
-                                float curThr = (pps != null && FieldSimulatedThrottle != null)
-                                    ? (float)FieldSimulatedThrottle.GetValue(pps)
-                                    : inputs.throttle;
-                                _savedIrThrottle = Mathf.Clamp01(curThr);
+                                float curSim;
+                                if (pps != null && FieldSimulatedThrottle != null)
+                                {
+                                    curSim = Mathf.Clamp((float)FieldSimulatedThrottle.GetValue(pps), -1f, 1f);
+                                }
+                                else
+                                {
+                                    float raw = inputs != null ? Mathf.Clamp01(inputs.throttle) : 0f;
+                                    curSim = PlayerSettings.throttleUseNegative ? (raw * 2f - 1f) : raw;
+                                }
+                                _savedIrThrottle = curSim;
+                                _hasSavedIrThrottle = true;
                                 AutoThrottleActive = true;
                             }
-                            if (pps != null && FieldSimulatedThrottle != null)
-                                FieldSimulatedThrottle.SetValue(pps, 0f);
-                            inputs.throttle = 0f;
+                            ApplyThrottleValue(ac, pps, ComputeZeroSimThrottle(pps), 0f);
                             _irThrottleHoldUntil = Time.time + 0.6f;
                         }
                     }

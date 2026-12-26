@@ -438,6 +438,7 @@ namespace SALVO
             _missileToEpisode.Clear();
             _seenPlayerMissiles.Clear();
             _pendingMissileFirstSeen.Clear();
+            _recentPlayerDetonations.Clear();
             _allyEpisodeCount = 0;
             _localAc = null;
         }
@@ -709,6 +710,9 @@ namespace SALVO
             {
                 _trackedMission = curMission;
                 ResetSession();
+                _airbaseWasFunctional.Clear();
+                _airbaseLastAttacker.Clear();
+                _activeNukes.Clear();
                 _lastSessionAc = localAc;
             }
             else if (localAc != null && _lastSessionAc != null && !ReferenceEquals(localAc, _lastSessionAc))
@@ -740,6 +744,8 @@ namespace SALVO
                 catch { }
                 SaveIfDirty();
             }
+
+            PollAirbaseAndNukeEvents();
 
             if (!enabled) return;
 
@@ -965,59 +971,485 @@ namespace SALVO
             return count;
         }
 
-        private void OnUnitDisabled(Unit u)
+        private sealed class NukeStrikeRecord
         {
-            if (u == null || _episodes.Count == 0) return;
+            public Vector3 Pos;
+            public float SummaryAt;
+            public float Expires;
+            public Unit Owner;
+            public PersistentID OwnerId;
+            public string WeaponCode;
+            public int KillCount;
+            public bool ReportedBase;
+            public bool SummarySent;
+        }
+
+        private struct LastBaseAttacker
+        {
+            public Unit Attacker;
+            public PersistentID AttackerId;
+            public string WeaponCode;
+            public float Time;
+        }
+
+        private struct PlayerDetonation
+        {
+            public Vector3 Pos;
+            public float Time;
+            public string WeaponKey;
+        }
+
+        private readonly List<PlayerDetonation> _recentPlayerDetonations = new List<PlayerDetonation>(16);
+        private readonly List<NukeStrikeRecord> _activeNukes = new List<NukeStrikeRecord>(8);
+        private readonly Dictionary<Airbase, bool> _airbaseWasFunctional = new Dictionary<Airbase, bool>();
+        private readonly Dictionary<Airbase, LastBaseAttacker> _airbaseLastAttacker = new Dictionary<Airbase, LastBaseAttacker>();
+        private float _nextAirbasePoll;
+
+        private static string GetAirbaseDisplayName(Airbase ab)
+        {
+            if (ab == null) return "AIRBASE";
+            try
+            {
+                var sa = ab.SavedAirbase;
+                if (sa != null)
+                {
+                    if (!string.IsNullOrEmpty(sa.DisplayName)) return sa.DisplayName;
+                    if (!string.IsNullOrEmpty(sa.UniqueName)) return sa.UniqueName;
+                }
+            }
+            catch { }
+            return !string.IsNullOrEmpty(ab.name) ? ab.name : "AIRBASE";
+        }
+
+        private void RecordNearbyBaseAttacker(Vector3 pos, Unit attacker, PersistentID attackerId, string wpnCode)
+        {
+            if (attacker == null && attackerId.NotValid) return;
+            try
+            {
+                var lookup = FactionRegistry.airbaseLookup;
+                if (lookup == null) return;
+                foreach (var kv in lookup)
+                {
+                    var ab = kv.Value;
+                    if (ab == null) continue;
+                    float rad = ab.GetRadius() + 1800f;
+                    if ((ab.transform.position - pos).sqrMagnitude <= rad * rad)
+                    {
+                        _airbaseLastAttacker[ab] = new LastBaseAttacker
+                        {
+                            Attacker = attacker,
+                            AttackerId = attackerId,
+                            WeaponCode = wpnCode ?? "",
+                            Time = Time.time
+                        };
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void PollAirbaseAndNukeEvents()
+        {
+            if (PilotStats == null) return;
+            float now = Time.time;
+
+            // 1. Flush completed nuclear-strike summaries (when no airbase was knocked out).
+            for (int i = _activeNukes.Count - 1; i >= 0; i--)
+            {
+                var nk = _activeNukes[i];
+                if (!nk.SummarySent && !nk.ReportedBase && now >= nk.SummaryAt && nk.KillCount >= 2)
+                {
+                    nk.SummarySent = true;
+                    ResolveUnitIdentity(nk.Owner, nk.OwnerId, "NUKE", out string atkName, out Sprite atkIcon);
+                    PilotStats.EmitFeedEvent(new WsoPilotStats.KillFeedEvent
+                    {
+                        Category = TargetCategory.ProductionBuilding,
+                        AttackerName = atkName,
+                        AttackerIcon = atkIcon,
+                        WeaponCode = !string.IsNullOrEmpty(nk.WeaponCode) ? nk.WeaponCode : "NUKE",
+                        TargetName = $"[NUKE:{nk.KillCount}]",
+                        TargetIcon = WsoProceduralSprites.CatBuilding,
+                        IsGun = false,
+                        Style = WsoPilotStats.KillFeedStyle.BaseOrNuke
+                    });
+                }
+                if (now >= nk.Expires)
+                    _activeNukes.RemoveAt(i);
+            }
+
+            // 2. Poll real airbase functional state every 0.5 s.
+            if (now < _nextAirbasePoll) return;
+            _nextAirbasePoll = now + 0.5f;
 
             try
             {
-                if (u is Missile mi && _missileToEpisode.TryGetValue(mi.persistentID, out var ep))
+                var lookup = FactionRegistry.airbaseLookup;
+                if (lookup == null) return;
+                foreach (var kv in lookup)
                 {
-                    _missileToEpisode.Remove(mi.persistentID);
-                    ep.AttachedMissiles.Remove(mi.persistentID);
-                    ep.AttachedRefs.Remove(mi.persistentID);
-
-                    if (!ep.Resolved)
+                    var ab = kv.Value;
+                    if (ab == null) continue;
+                    bool functional = !ab.disabled && ab.GetStatus() > 0.01f;
+                    bool wasFunc;
+                    if (!_airbaseWasFunctional.TryGetValue(ab, out wasFunc))
                     {
-                        bool intercepted = false;
-                        if (DamageCreditField != null && DamageCreditField.GetValue(mi) is System.Collections.IDictionary dc && dc.Count > 0)
+                        _airbaseWasFunctional[ab] = functional;
+                        continue;
+                    }
+                    if (wasFunc && !functional)
+                    {
+                        _airbaseWasFunctional[ab] = false;
+                        string baseName = GetAirbaseDisplayName(ab);
+                        Vector3 abPos = ab.transform.position;
+                        float abRad = ab.GetRadius() + 1800f;
+
+                        Unit atkUnit = null;
+                        PersistentID atkId = default;
+                        string wpnCode = "STRIKE";
+                        for (int n = 0; n < _activeNukes.Count; n++)
                         {
-                            foreach (System.Collections.DictionaryEntry de in dc)
+                            var nk = _activeNukes[n];
+                            if ((nk.Pos - abPos).sqrMagnitude <= abRad * abRad)
                             {
-                                if (!(de.Key is PersistentID pid) || pid.NotValid) continue;
-                                if (UnitRegistry.TryGetUnit(pid, out Unit killer) &&
-                                    killer != null &&
-                                    killer.NetworkHQ != null &&
-                                    mi.NetworkHQ != null &&
-                                    killer.NetworkHQ != mi.NetworkHQ &&
-                                    pid != ep.OwnerId)
+                                nk.ReportedBase = true;
+                                atkUnit = nk.Owner;
+                                atkId = nk.OwnerId;
+                                wpnCode = !string.IsNullOrEmpty(nk.WeaponCode) ? nk.WeaponCode : "NUKE";
+                                break;
+                            }
+                        }
+                        if (atkUnit == null && atkId.NotValid && _airbaseLastAttacker.TryGetValue(ab, out var last) && now - last.Time <= 25f)
+                        {
+                            atkUnit = last.Attacker;
+                            atkId = last.AttackerId;
+                            if (!string.IsNullOrEmpty(last.WeaponCode)) wpnCode = last.WeaponCode;
+                        }
+
+                        ResolveUnitIdentity(atkUnit, atkId, "STRIKE", out string atkName, out Sprite atkIcon);
+                        PilotStats.EmitFeedEvent(new WsoPilotStats.KillFeedEvent
+                        {
+                            Category = TargetCategory.ProductionBuilding,
+                            AttackerName = atkName,
+                            AttackerIcon = atkIcon,
+                            WeaponCode = wpnCode,
+                            TargetName = $"[BASE:{baseName}]",
+                            TargetIcon = WsoProceduralSprites.CatBuilding,
+                            IsGun = false,
+                            Style = WsoPilotStats.KillFeedStyle.BaseOrNuke
+                        });
+                    }
+                    else if (!wasFunc && functional)
+                    {
+                        _airbaseWasFunctional[ab] = true;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private bool IsInsideActiveNuke(Vector3 pos)
+        {
+            float now = Time.time;
+            bool matched = false;
+            for (int i = 0; i < _activeNukes.Count; i++)
+            {
+                var nk = _activeNukes[i];
+                if (now > nk.Expires) continue;
+                if ((nk.Pos - pos).sqrMagnitude <= 1800f * 1800f)
+                {
+                    nk.KillCount++;
+                    matched = true;
+                }
+            }
+            return matched;
+        }
+
+        private static void ResolveUnitIdentity(Unit unit, PersistentID id, string fallback, out string name, out Sprite icon)
+        {
+            if (unit == null && !id.NotValid)
+                UnitRegistry.TryGetUnit(id, out unit);
+            name = fallback;
+            icon = null;
+            if (unit == null) return;
+            if (unit is Aircraft ac && ac.Player != null)
+            {
+                string disp = ac.Player.GetDisplayName(NuclearOption.Networking.PlayerNameContext.ChatOrLeaderboard);
+                if (!string.IsNullOrEmpty(disp)) name = disp;
+            }
+            if (name == fallback)
+            {
+                if (unit.definition != null && !string.IsNullOrEmpty(unit.definition.unitName))
+                    name = unit.definition.unitName;
+                else if (!string.IsNullOrEmpty(unit.unitName))
+                    name = unit.unitName;
+            }
+            icon = ResolveNativeUnitIcon(unit);
+        }
+
+        private bool TryMatchRecentPlayerDetonation(Vector3 victimPos, out string weaponKey)
+        {
+            weaponKey = null;
+            float bestDistSq = 260f * 260f;
+            float now = Time.time;
+
+            for (int i = _recentPlayerDetonations.Count - 1; i >= 0; i--)
+            {
+                var d = _recentPlayerDetonations[i];
+                if (now - d.Time > 2.5f) continue;
+                float dSq = (d.Pos - victimPos).sqrMagnitude;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    weaponKey = d.WeaponKey;
+                }
+            }
+            if (weaponKey != null) return true;
+
+            // Same-frame fallback in case the victim dies 1 tick before the missile's OnUnitDisabled.
+            for (int i = 0; i < _episodes.Count; i++)
+            {
+                var e = _episodes[i];
+                if (e.Resolved || e.IsAlly || string.IsNullOrEmpty(e.WeaponKey)) continue;
+                foreach (var kv in e.AttachedRefs)
+                {
+                    if (kv.Value != null)
+                    {
+                        float dSq = (kv.Value.transform.position - victimPos).sqrMagnitude;
+                        if (dSq < bestDistSq)
+                        {
+                            bestDistSq = dSq;
+                            weaponKey = e.WeaponKey;
+                        }
+                    }
+                }
+                if ((e.Hits > 0 || e.TargetKilled) && (e.TargetLastPos - victimPos).sqrMagnitude < 220f * 220f && (now - e.StartSimTime) <= 90f)
+                {
+                    weaponKey = e.WeaponKey;
+                }
+            }
+            return !string.IsNullOrEmpty(weaponKey);
+        }
+
+        private bool TryResolveDamageCredits(Unit victim, out Unit bestKiller, out float bestDmg, out float totalDmg, out float localDmg)
+        {
+            bestKiller = null;
+            bestDmg = -1f;
+            totalDmg = 0f;
+            localDmg = 0f;
+            if (victim == null || DamageCreditField == null) return false;
+            try
+            {
+                if (!(DamageCreditField.GetValue(victim) is System.Collections.IDictionary dc) || dc.Count == 0)
+                    return false;
+                foreach (System.Collections.DictionaryEntry de in dc)
+                {
+                    if (!(de.Key is PersistentID pid) || pid.NotValid) continue;
+                    if (!UnitRegistry.TryGetUnit(pid, out Unit cand) || cand == null) continue;
+                    if (victim.NetworkHQ != null && cand.NetworkHQ != null && victim.NetworkHQ == cand.NetworkHQ) continue;
+                    float dmg = 0f;
+                    try { dmg = Convert.ToSingle(de.Value); } catch { }
+                    if (dmg > 0f) totalDmg += dmg;
+                    if (_localAc != null && cand == _localAc) localDmg += dmg;
+                    if (bestKiller == null || dmg > bestDmg)
+                    {
+                        bestDmg = dmg;
+                        bestKiller = cand;
+                    }
+                }
+            }
+            catch { }
+            return bestKiller != null;
+        }
+
+        private readonly HashSet<PersistentID> _recentKillFeedIds = new HashSet<PersistentID>();
+
+        public void NotifyDirectPlayerKill(Aircraft ownerAc, Unit victim, string weaponCode, bool isGun)
+        {
+            if (ownerAc == null || victim == null || PilotStats == null) return;
+            if (!victim.persistentID.NotValid && !_recentKillFeedIds.Add(victim.persistentID)) return;
+            if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+
+            ResolveAttackerInfo(ownerAc, ownerAc.persistentID, out string atkName, out Sprite atkIcon);
+            PilotStats.RecordSortieKill(
+                ResolveKillCategory(victim),
+                weaponCode,
+                ResolveKillTargetName(victim, null),
+                isGun,
+                atkName,
+                atkIcon,
+                ResolveNativeUnitIcon(victim));
+        }
+
+        private static TargetCategory ResolveKillCategory(Unit u)
+        {
+            if (u == null) return TargetCategory.LogisticsOther;
+            if (u is Missile) return TargetCategory.IncomingMissile;
+            if (u is Aircraft) return TargetCategory.Aircraft;
+            if (u is Ship) return TargetCategory.Ship;
+            if (u is Building) return TargetCategory.ProductionBuilding;
+            var def = u.definition;
+            if (def != null)
+            {
+                if (def.typeIdentity.radar > 0.25f || def.roleIdentity.antiAir >= 0.55f)
+                    return TargetCategory.SamRadarAA;
+                if (def.armorTier >= 5f)
+                    return TargetCategory.HeavyArmor;
+            }
+            return TargetCategory.LightArtillery;
+        }
+
+        private void OnUnitDisabled(Unit u)
+        {
+            if (u == null) return;
+
+            bool playerCredited = false;
+            try
+            {
+                if (u is Missile mi)
+                {
+                    bool interceptedByEnemy = false;
+                    string epWeaponKey = null;
+                    if (_missileToEpisode.TryGetValue(mi.persistentID, out var ep))
+                    {
+                        epWeaponKey = ep.WeaponKey;
+                        _missileToEpisode.Remove(mi.persistentID);
+                        ep.AttachedMissiles.Remove(mi.persistentID);
+                        ep.AttachedRefs.Remove(mi.persistentID);
+
+                        if (!ep.Resolved)
+                        {
+                            bool intercepted = false;
+                            if (DamageCreditField != null && DamageCreditField.GetValue(mi) is System.Collections.IDictionary dc && dc.Count > 0)
+                            {
+                                foreach (System.Collections.DictionaryEntry de in dc)
                                 {
-                                    intercepted = true;
-                                    break;
+                                    if (!(de.Key is PersistentID pid) || pid.NotValid) continue;
+                                    if (UnitRegistry.TryGetUnit(pid, out Unit killer) &&
+                                        killer != null &&
+                                        killer.NetworkHQ != null &&
+                                        mi.NetworkHQ != null &&
+                                        killer.NetworkHQ != mi.NetworkHQ &&
+                                        pid != ep.OwnerId)
+                                    {
+                                        intercepted = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            interceptedByEnemy = intercepted;
+
+                            if (intercepted)
+                            {
+                                ep.Intercepted++;
+                            }
+                            else
+                            {
+                                Vector3 tPos = ep.TargetRef != null ? ep.TargetRef.transform.position : ep.TargetLastPos;
+                                float endDist = Vector3.Distance(mi.transform.position, tPos);
+                                if (ep.TargetKilled || (ep.TargetRef != null && ep.TargetRef.disabled && endDist < 260f))
+                                {
+                                    ep.TargetKilled = true;
+                                    if (ep.Hits < ep.ShotsFired) ep.Hits++;
+                                }
+                                else if (endDist < 95f && !mi.MissedTarget())
+                                {
+                                    if (ep.Hits < ep.ShotsFired) ep.Hits++;
+                                }
+                                else if (!ep.IsClusterCarrier)
+                                {
+                                    ep.Misses++;
                                 }
                             }
                         }
+                    }
 
-                        if (intercepted)
+                    // Record player ordnance detonations so nearby splash kills show the real weapon instead of GUN.
+                    if (!interceptedByEnemy && _localAc != null && (mi.owner == _localAc || mi.ownerID == _localAc.persistentID))
+                    {
+                        WeaponInfo dwi = mi.GetWeaponInfo();
+                        string detKey = dwi != null ? (!string.IsNullOrEmpty(dwi.shortName) ? dwi.shortName : dwi.weaponName) : null;
+                        if (string.IsNullOrEmpty(detKey)) detKey = epWeaponKey;
+                        if (!string.IsNullOrEmpty(detKey))
                         {
-                            ep.Intercepted++;
+                            if (_recentPlayerDetonations.Count >= 16) _recentPlayerDetonations.RemoveAt(0);
+                            _recentPlayerDetonations.Add(new PlayerDetonation
+                            {
+                                Pos = mi.transform.position,
+                                Time = Time.time,
+                                WeaponKey = detKey
+                            });
                         }
-                        else
+                    }
+
+                    // Track nuclear detonations (collapses mass blast kills into 1 base/nuke summary row).
+                    if (!interceptedByEnemy && !mi.MissedTarget())
+                    {
+                        WeaponInfo mwi = mi.GetWeaponInfo();
+                        if (mwi != null && mwi.nuclear)
                         {
-                            Vector3 tPos = ep.TargetRef != null ? ep.TargetRef.transform.position : ep.TargetLastPos;
-                            float endDist = Vector3.Distance(mi.transform.position, tPos);
-                            if (ep.TargetKilled || (ep.TargetRef != null && ep.TargetRef.disabled && endDist < 260f))
+                            string nCode = !string.IsNullOrEmpty(mwi.shortName) ? mwi.shortName : mwi.weaponName;
+                            Vector3 nPos = mi.transform.position;
+                            if (_activeNukes.Count >= 8) _activeNukes.RemoveAt(0);
+                            _activeNukes.Add(new NukeStrikeRecord
                             {
-                                ep.TargetKilled = true;
-                                if (ep.Hits < ep.ShotsFired) ep.Hits++;
+                                Pos = nPos,
+                                SummaryAt = Time.time + 1.4f,
+                                Expires = Time.time + 3.5f,
+                                Owner = mi.owner,
+                                OwnerId = mi.ownerID,
+                                WeaponCode = nCode ?? "NUKE"
+                            });
+                            RecordNearbyBaseAttacker(nPos, mi.owner, mi.ownerID, nCode ?? "NUKE");
+                        }
+                    }
+
+                    // Report enemy missile kills (AAM intercept, Laser PD, gun, or another human player) to Kill-Feed.
+                    bool isEnemyMissile = _localAc != null && mi.NetworkHQ != null && _localAc.NetworkHQ != null && mi.NetworkHQ != _localAc.NetworkHQ;
+                    if (isEnemyMissile && PilotStats != null)
+                    {
+                        for (int i = 0; i < _episodes.Count; i++)
+                        {
+                            var e = _episodes[i];
+                            if (e.Resolved || e.IsAlly || e.TargetId != mi.persistentID) continue;
+                            e.TargetKilled = true;
+                            if (!e.SortieKillCounted)
+                            {
+                                e.SortieKillCounted = true;
+                                playerCredited = true;
+                                if (mi.persistentID.NotValid || _recentKillFeedIds.Add(mi.persistentID))
+                                {
+                                    if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+                                    ResolveAttackerInfo(_localAc, e.OwnerId, out string atkName, out Sprite atkIcon);
+                                    PilotStats.RecordSortieKill(TargetCategory.IncomingMissile, e.WeaponKey, ResolveKillTargetName(mi, e.TargetName), false, atkName, atkIcon, ResolveNativeUnitIcon(mi));
+                                }
                             }
-                            else if (endDist < 95f && !mi.MissedTarget())
+                            break;
+                        }
+
+                        if (!playerCredited && TryResolveDamageCredits(mi, out Unit mBest, out _, out _, out _))
+                        {
+                            if (_localAc != null && mBest == _localAc)
                             {
-                                if (ep.Hits < ep.ShotsFired) ep.Hits++;
+                                if (TryMatchRecentPlayerDetonation(mi.transform.position, out string mDetWpn))
+                                    NotifyDirectPlayerKill(_localAc, mi, mDetWpn, false);
+                                else
+                                    NotifyDirectPlayerKill(_localAc, mi, "GUN", true);
                             }
-                            else if (!ep.IsClusterCarrier)
+                            else if (mBest is Aircraft mKa && mKa.Player != null && (mi.persistentID.NotValid || _recentKillFeedIds.Add(mi.persistentID)))
                             {
-                                ep.Misses++;
+                                if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+                                ResolveAttackerInfo(mKa, mKa.persistentID, out string atkName, out Sprite atkIcon);
+                                PilotStats.EmitExternalHumanKill(new WsoPilotStats.KillFeedEvent
+                                {
+                                    Category = TargetCategory.IncomingMissile,
+                                    AttackerName = atkName,
+                                    AttackerIcon = atkIcon,
+                                    WeaponCode = "INT",
+                                    TargetName = ResolveKillTargetName(mi, null),
+                                    TargetIcon = ResolveNativeUnitIcon(mi),
+                                    IsGun = false,
+                                    IsSelf = false
+                                });
                             }
                         }
                     }
@@ -1026,6 +1458,11 @@ namespace SALVO
 
                 // Did a tracked target (or nearby convoy unit under our cluster bomb) just die?
                 Vector3 uPos = u.transform.position;
+                bool isHumanVictim = u is Aircraft vicAc && ((_localAc != null && vicAc == _localAc) || vicAc.Player != null);
+                bool inNukeBlast = !isHumanVictim && IsInsideActiveNuke(uPos);
+                TryResolveDamageCredits(u, out Unit bestKillerUnit, out float bestDmg, out float totalDmg, out float localDmg);
+                if (bestKillerUnit != null && u is Building)
+                    RecordNearbyBaseAttacker(uPos, bestKillerUnit, bestKillerUnit.persistentID, "");
 
                 _matchIndices.Clear();
                 _matchDirect.Clear();
@@ -1079,7 +1516,13 @@ namespace SALVO
                                 if (!e.SortieKillCounted)
                                 {
                                     e.SortieKillCounted = true;
-                                    if (!e.IsAlly) PilotStats?.RecordSortieKill(e.Category, e.WeaponKey, ResolveKillTargetName(u, e.TargetName), false);
+                                    if (!e.IsAlly)
+                                    {
+                                        playerCredited = true;
+                                        if (!u.persistentID.NotValid) _recentKillFeedIds.Add(u.persistentID);
+                                        ResolveAttackerInfo(_localAc, e.OwnerId, out string atkName, out Sprite atkIcon);
+                                        PilotStats?.RecordSortieKill(e.Category, e.WeaponKey, ResolveKillTargetName(u, e.TargetName), false, atkName, atkIcon, ResolveNativeUnitIcon(u), inNukeBlast);
+                                    }
                                 }
                             }
                         }
@@ -1109,7 +1552,13 @@ namespace SALVO
                                 if (!matchedEp.SortieKillCounted)
                                 {
                                     matchedEp.SortieKillCounted = true;
-                                    if (!matchedEp.IsAlly) PilotStats?.RecordSortieKill(matchedEp.Category, matchedEp.WeaponKey, ResolveKillTargetName(u, matchedEp.TargetName), false);
+                                    if (!matchedEp.IsAlly)
+                                    {
+                                        playerCredited = true;
+                                        if (!u.persistentID.NotValid) _recentKillFeedIds.Add(u.persistentID);
+                                        ResolveAttackerInfo(_localAc, matchedEp.OwnerId, out string atkName, out Sprite atkIcon);
+                                        PilotStats?.RecordSortieKill(matchedEp.Category, matchedEp.WeaponKey, ResolveKillTargetName(u, matchedEp.TargetName), false, atkName, atkIcon, ResolveNativeUnitIcon(u), inNukeBlast);
+                                    }
                                 }
                             }
                             else matchedEp.KilledByAlly = true;
@@ -1122,7 +1571,13 @@ namespace SALVO
                         if (!matchedEp.SortieKillCounted)
                         {
                             matchedEp.SortieKillCounted = true;
-                            if (!matchedEp.IsAlly) PilotStats?.RecordSortieKill(matchedEp.Category, matchedEp.WeaponKey, ResolveKillTargetName(u, matchedEp.TargetName), false);
+                            if (!matchedEp.IsAlly)
+                            {
+                                playerCredited = true;
+                                if (!u.persistentID.NotValid) _recentKillFeedIds.Add(u.persistentID);
+                                ResolveAttackerInfo(_localAc, matchedEp.OwnerId, out string atkName, out Sprite atkIcon);
+                                PilotStats?.RecordSortieKill(matchedEp.Category, matchedEp.WeaponKey, ResolveKillTargetName(u, matchedEp.TargetName), false, atkName, atkIcon, ResolveNativeUnitIcon(u), inNukeBlast);
+                            }
                         }
                     }
                     else
@@ -1131,8 +1586,138 @@ namespace SALVO
                             _episodes[_matchIndices[m]].KilledByAlly = true;
                     }
                 }
+
+                // Case A: YOU or an MP human player was shot down (even by a bot / SAM).
+                if (isHumanVictim && PilotStats != null && (u.persistentID.NotValid || _recentKillFeedIds.Add(u.persistentID)))
+                {
+                    if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+                    ResolveUnitIdentity(bestKillerUnit, default, "ENEMY", out string kName, out Sprite kIcon);
+                    PilotStats.EmitFeedEvent(new WsoPilotStats.KillFeedEvent
+                    {
+                        Category = TargetCategory.Aircraft,
+                        AttackerName = kName,
+                        AttackerIcon = kIcon != null ? kIcon : WsoProceduralSprites.IconAlert,
+                        WeaponCode = "DOWN",
+                        TargetName = ResolveKillTargetName(u, null),
+                        TargetIcon = ResolveNativeUnitIcon(u),
+                        IsGun = false,
+                        Style = WsoPilotStats.KillFeedStyle.PlayerKilled
+                    });
+                }
+                // Case B: True human killer (ONLY when the top-damage killer itself is a human player, never an AI bot).
+                else if (!playerCredited && !inNukeBlast && PilotStats != null && bestKillerUnit is Aircraft killerAc &&
+                         ((_localAc != null && killerAc == _localAc) || killerAc.Player != null))
+                {
+                    if (_localAc != null && killerAc == _localAc)
+                    {
+                        if (TryMatchRecentPlayerDetonation(uPos, out string detWpn))
+                        {
+                            NotifyDirectPlayerKill(_localAc, u, detWpn, false);
+                        }
+                        else
+                        {
+                            float distToLocal = Vector3.Distance(_localAc.transform.position, uPos);
+                            if (distToLocal <= 4500f)
+                                NotifyDirectPlayerKill(_localAc, u, "GUN", true);
+                            else
+                                NotifyDirectPlayerKill(_localAc, u, "ORD", false);
+                        }
+                    }
+                    else if (killerAc.Player != null && (u.persistentID.NotValid || _recentKillFeedIds.Add(u.persistentID)))
+                    {
+                        if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+                        ResolveAttackerInfo(killerAc, killerAc.persistentID, out string atkName, out Sprite atkIcon);
+                        PilotStats.EmitExternalHumanKill(new WsoPilotStats.KillFeedEvent
+                        {
+                            Category = ResolveKillCategory(u),
+                            AttackerName = atkName,
+                            AttackerIcon = atkIcon,
+                            WeaponCode = "KILL",
+                            TargetName = ResolveKillTargetName(u, null),
+                            TargetIcon = ResolveNativeUnitIcon(u),
+                            IsGun = false
+                        });
+                    }
+                }
+                // Case C: David-vs-Goliath bot-vs-bot upset (low-value unit kills high-value capital/apex target).
+                else if (!playerCredited && !inNukeBlast && PilotStats != null && !(u is Building) &&
+                         bestKillerUnit != null && bestKillerUnit.definition != null && u.definition != null &&
+                         u.definition.value >= 90f && bestKillerUnit.definition.value > 0f &&
+                         bestKillerUnit.definition.value <= 30f && u.definition.value >= bestKillerUnit.definition.value * 3.5f &&
+                         (u.persistentID.NotValid || _recentKillFeedIds.Add(u.persistentID)))
+                {
+                    if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+                    ResolveUnitIdentity(bestKillerUnit, default, "UNIT", out string kName, out Sprite kIcon);
+                    PilotStats.EmitFeedEvent(new WsoPilotStats.KillFeedEvent
+                    {
+                        Category = ResolveKillCategory(u),
+                        AttackerName = kName,
+                        AttackerIcon = kIcon,
+                        WeaponCode = "UPSET",
+                        TargetName = ResolveKillTargetName(u, null),
+                        TargetIcon = ResolveNativeUnitIcon(u),
+                        IsGun = false,
+                        Style = WsoPilotStats.KillFeedStyle.EpicUpset
+                    });
+                }
+                // Case D: Player assist on an allied bot kill (never credited as GUN, never increments kills or streak).
+                else if (!playerCredited && !inNukeBlast && PilotStats != null && bestKillerUnit != null &&
+                         _localAc != null && localDmg > 0f && (totalDmg <= 0f || localDmg / totalDmg >= 0.10f) &&
+                         (u.persistentID.NotValid || _recentKillFeedIds.Add(u.persistentID)))
+                {
+                    if (_recentKillFeedIds.Count > 64) _recentKillFeedIds.Clear();
+                    ResolveUnitIdentity(bestKillerUnit, default, "ALLY", out string botName, out Sprite botIcon);
+                    PilotStats.EmitFeedEvent(new WsoPilotStats.KillFeedEvent
+                    {
+                        Category = ResolveKillCategory(u),
+                        AttackerName = botName,
+                        AttackerIcon = botIcon,
+                        WeaponCode = "ASSIST",
+                        TargetName = ResolveKillTargetName(u, null),
+                        TargetIcon = ResolveNativeUnitIcon(u),
+                        IsGun = false,
+                        Style = WsoPilotStats.KillFeedStyle.Assist
+                    });
+                }
             }
             catch { }
+        }
+
+        private static Sprite ResolveNativeUnitIcon(Unit u)
+        {
+            if (u == null || u.definition == null) return null;
+            return u.definition.mapIcon != null ? u.definition.mapIcon
+                : (u.definition.hostileIcon != null ? u.definition.hostileIcon : u.definition.friendlyIcon);
+        }
+
+        private static void ResolveAttackerInfo(Aircraft localAc, PersistentID ownerId, out string name, out Sprite icon)
+        {
+            Unit owner = localAc;
+            if (owner == null && !ownerId.NotValid && UnitRegistry.TryGetUnit(ownerId, out Unit u))
+                owner = u;
+
+            name = "SALVO+";
+            icon = null;
+            if (owner == null) return;
+
+            if (owner is Aircraft oa && oa.Player != null)
+            {
+                string disp = oa.Player.GetDisplayName(NuclearOption.Networking.PlayerNameContext.ChatOrLeaderboard);
+                if (!string.IsNullOrEmpty(disp)) name = disp;
+            }
+            if (name == "SALVO+")
+            {
+                if (owner.definition != null && !string.IsNullOrEmpty(owner.definition.unitName))
+                    name = owner.definition.unitName;
+                else if (!string.IsNullOrEmpty(owner.unitName))
+                    name = owner.unitName;
+            }
+
+            if (owner.definition != null)
+            {
+                icon = owner.definition.mapIcon != null ? owner.definition.mapIcon
+                    : (owner.definition.friendlyIcon != null ? owner.definition.friendlyIcon : owner.definition.hostileIcon);
+            }
         }
 
         private static string ResolveKillTargetName(Unit u, string fallbackName)
@@ -1268,7 +1853,15 @@ namespace SALVO
                 if (!ep.IsAlly)
                 {
                     TotalKillsTracked++;
-                    if (!ep.SortieKillCounted) { ep.SortieKillCounted = true; PilotStats?.RecordSortieKill(ep.Category, ep.WeaponKey, ResolveKillTargetName(null, ep.TargetName), false); }
+                    if (!ep.SortieKillCounted)
+                    {
+                        ep.SortieKillCounted = true;
+                        if (ep.TargetRef == null || ep.TargetRef.persistentID.NotValid || _recentKillFeedIds.Add(ep.TargetRef.persistentID))
+                        {
+                            ResolveAttackerInfo(_localAc, ep.OwnerId, out string atkName, out Sprite atkIcon);
+                            PilotStats?.RecordSortieKill(ep.Category, ep.WeaponKey, ResolveKillTargetName(ep.TargetRef, ep.TargetName), false, atkName, atkIcon, ResolveNativeUnitIcon(ep.TargetRef));
+                        }
+                    }
 
                     string tgtName = !string.IsNullOrEmpty(ep.TargetName) ? ep.TargetName : ep.Category.ToString();
                     WsoUiEvents.Push(CalloutKind.Splash, "SPLASH", "ЦЕЛЬ УНИЧТ.", tgtName, tgtName);

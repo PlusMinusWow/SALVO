@@ -127,9 +127,53 @@ namespace SALVO
             SaveIfDirty();
         }
 
-        public event Action<TargetCategory, string, string, bool> OnPlayerKill;
+        public enum KillFeedStyle
+        {
+            Self = 0,
+            HumanPlayer = 1,
+            PlayerKilled = 2,
+            EpicUpset = 3,
+            BaseOrNuke = 4,
+            Assist = 5
+        }
 
-        public void RecordSortieKill(TargetCategory cat, string weaponCode = null, string targetName = null, bool isGun = false)
+        public struct KillFeedEvent
+        {
+            public TargetCategory Category;
+            public string AttackerName;
+            public Sprite AttackerIcon;
+            public string WeaponCode;
+            public string TargetName;
+            public Sprite TargetIcon;
+            public bool IsGun;
+            public bool IsSelf;
+            public KillFeedStyle Style;
+        }
+
+        public event Action<KillFeedEvent> OnPlayerKill;
+
+        public void EmitExternalHumanKill(KillFeedEvent ev)
+        {
+            ev.Style = KillFeedStyle.HumanPlayer;
+            ev.IsSelf = false;
+            try { OnPlayerKill?.Invoke(ev); } catch { }
+        }
+
+        public void EmitFeedEvent(KillFeedEvent ev)
+        {
+            ev.IsSelf = (ev.Style == KillFeedStyle.Self);
+            try { OnPlayerKill?.Invoke(ev); } catch { }
+        }
+
+        public void RecordSortieKill(
+            TargetCategory cat,
+            string weaponCode = null,
+            string targetName = null,
+            bool isGun = false,
+            string attackerName = null,
+            Sprite attackerIcon = null,
+            Sprite targetIcon = null,
+            bool suppressFeed = false)
         {
             SortieKillsTotal++;
             switch (cat)
@@ -151,7 +195,23 @@ namespace SALVO
                     SortieKillsOther++;
                     break;
             }
-            try { OnPlayerKill?.Invoke(cat, weaponCode ?? "", targetName ?? "", isGun); } catch { }
+            if (suppressFeed) return;
+            try
+            {
+                OnPlayerKill?.Invoke(new KillFeedEvent
+                {
+                    Category = cat,
+                    AttackerName = attackerName ?? "",
+                    AttackerIcon = attackerIcon,
+                    WeaponCode = weaponCode ?? "",
+                    TargetName = targetName ?? "",
+                    TargetIcon = targetIcon,
+                    IsGun = isGun,
+                    IsSelf = true,
+                    Style = KillFeedStyle.Self
+                });
+            }
+            catch { }
         }
 
         public void RecordEpisodeOutcome(string weaponKey, int shots, int hits, int intercepted, int misses, bool killed)
