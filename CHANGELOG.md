@@ -2,6 +2,13 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.6]
+
+Repository cleanup and documentation alignment.
+
+### Changed
+- **Documentation & repo cleanup:** updated `README.md` to document the `<mod folder>/data/` storage path accurately and removed unused internal HTML prototypes from `docs/prototypes/`.
+
 ## [1.0.5]
 
 Self-contained local storage inside the mod's own folder.
