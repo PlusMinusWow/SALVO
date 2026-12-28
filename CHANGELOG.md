@@ -2,6 +2,13 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.5]
+
+Self-contained local storage inside the mod's own folder.
+
+### Changed
+- **Mod-local data directory (`SalvoPlugin.GetModDataDir`):** moved default local storage for `WsoAdaptiveLearner`, `WsoFlightRecorder`, `WsoPilotStats`, and `WsoTelemetry` into `<mod folder>/data/` (next to `SALVO.dll`, with fallback to `BepInEx/plugins/SALVO/data/`) instead of writing outside the mod folder.
+
 ## [1.0.4]
 
 Helicopter IR-defense fix and cleaner allied resupply visibility in 3D, on the corner minimap, and on the maximized 2D map.

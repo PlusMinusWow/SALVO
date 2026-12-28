@@ -61,11 +61,7 @@ namespace SALVO
 
         public WsoPilotStats()
         {
-            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            if (string.IsNullOrWhiteSpace(docs))
-                docs = BepInEx.Paths.BepInExRootPath;
-            string dir = Path.Combine(docs, "SALVO");
-            try { Directory.CreateDirectory(dir); } catch { }
+            string dir = SalvoPlugin.GetModDataDir();
             _statsPath = Path.Combine(dir, "salvo_pilot_stats.txt");
             Load();
         }

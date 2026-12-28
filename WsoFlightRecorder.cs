@@ -40,10 +40,7 @@ namespace SALVO
         public WsoFlightRecorder(bool enabled)
         {
             _enabled = enabled;
-            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            if (string.IsNullOrWhiteSpace(docs))
-                docs = BepInEx.Paths.BepInExRootPath;
-            string dir = Path.Combine(docs, "SALVO");
+            string dir = SalvoPlugin.GetModDataDir();
             _csvPath = Path.Combine(dir, "flight_recorder.csv");
         }
 

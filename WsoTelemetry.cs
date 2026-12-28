@@ -141,11 +141,7 @@ namespace SALVO
 
         public WsoTelemetry()
         {
-            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            if (string.IsNullOrWhiteSpace(docs))
-                docs = BepInEx.Paths.BepInExRootPath;
-            string dir = Path.Combine(docs, "SALVO");
-            try { Directory.CreateDirectory(dir); } catch { }
+            string dir = SalvoPlugin.GetModDataDir();
             _csvPath = Path.Combine(dir, "combat_telemetry.csv");
         }
 

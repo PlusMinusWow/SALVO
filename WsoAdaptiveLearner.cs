@@ -336,11 +336,7 @@ namespace SALVO
 
         public WsoAdaptiveLearner()
         {
-            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string dir = !string.IsNullOrEmpty(docs)
-                ? Path.Combine(docs, "SALVO")
-                : Path.Combine(BepInEx.Paths.BepInExRootPath, "SALVO");
-            try { Directory.CreateDirectory(dir); } catch { }
+            string dir = SalvoPlugin.GetModDataDir();
             _profilePath = Path.Combine(dir, "salvo_adaptive_profile.txt");
             Load();
         }

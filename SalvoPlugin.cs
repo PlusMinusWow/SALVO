@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -12,9 +13,27 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.4";
+        public const string PluginVersion = "1.0.5";
 
         internal static new ManualLogSource Logger;
+
+        // Default local data directory inside the mod's own plugin folder (<mod folder>/data).
+        internal static string GetModDataDir()
+        {
+            string modDir = null;
+            try
+            {
+                string loc = typeof(SalvoPlugin).Assembly.Location;
+                if (!string.IsNullOrWhiteSpace(loc))
+                    modDir = Path.GetDirectoryName(loc);
+            }
+            catch { }
+            if (string.IsNullOrWhiteSpace(modDir))
+                modDir = Path.Combine(BepInEx.Paths.PluginPath, "SALVO");
+            string dir = Path.Combine(modDir, "data");
+            try { Directory.CreateDirectory(dir); } catch { }
+            return dir;
+        }
 
         private ConfigEntry<bool>             _enabled;
         private ConfigEntry<bool>             _wsoArmed;
