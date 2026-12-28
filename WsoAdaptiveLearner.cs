@@ -807,7 +807,8 @@ namespace SALVO
             {
                 var u = all[i];
                 if (!(u is Missile mi) || mi.disabled) continue;
-                bool isAlly = mi.owner != _localAc;
+                if (mi.NetworkHQ != hq && (hq == null || !hq.IsTargetBeingTracked(mi))) continue;
+                bool isAlly = !(_localAc != null && (mi.owner == _localAc || (!_localAc.persistentID.NotValid && mi.ownerID == _localAc.persistentID)));
                 if (isAlly && (hq == null || !(mi.owner is Aircraft) || mi.owner.disabled || mi.NetworkHQ != hq))
                     continue;
                 PersistentID mid = mi.persistentID;

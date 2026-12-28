@@ -285,6 +285,18 @@ namespace SALVO
                 _spotDots[i] = dot;
             }
 
+            // Single pooled "+N" overflow cluster counter (zero-GC, shown only when >= 2 markers overflow a dense sector).
+            _clusterCountLabel = TrackText(WsoTheme.CreateText(_worldOverlayRoot.transform, "ClusterOverflow", "", 11f, WsoTheme.WorldAmber, TextAlignmentOptions.Center, _font));
+            _clusterCountLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            _clusterCountLabel.fontStyle = FontStyles.Bold;
+            _clusterCountLabel.raycastTarget = false;
+            var clRt = _clusterCountLabel.rectTransform;
+            clRt.anchorMin = new Vector2(0.5f, 0.5f);
+            clRt.anchorMax = new Vector2(0.5f, 0.5f);
+            clRt.pivot = new Vector2(0.5f, 0.5f);
+            clRt.sizeDelta = new Vector2(46f, 16f);
+            _clusterCountLabel.gameObject.SetActive(false);
+
             _worldOverlayRoot.SetActive(false);
         }
 
@@ -317,14 +329,18 @@ namespace SALVO
 
             _placedTagCount = 0;
             _reqCount = 0;
+            _overflowBinCount = 0;
+            int incomingCount = 0;
+            int activeUsed = 0;
+            int ewUsed = 0;
             bool laserTargetMerged = false; // Laser target already drawn on an incoming missile bracket (no overlapping duplicate)
             int sw = Screen.width, sh = Screen.height;
 
-            // 1. Incoming Enemy Missiles Targeting YOU (highest urgency - Threat Red)
+            // 1. Incoming Enemy Missiles Targeting YOU (Tier 0 — highest urgency, never evicted)
             if (def != null && def.IncomingThreats != null)
             {
                 var inc = def.IncomingThreats;
-                for (int i = 0; i < inc.Count && _reqCount < BracketPoolSize; i++)
+                for (int i = 0; i < inc.Count; i++)
                 {
                     var th = inc[i];
                     if (th.Missile == null || th.Missile.disabled) continue;
@@ -336,78 +352,78 @@ namespace SALVO
                     if (isLaserTarget) laserTargetMerged = true;
 
                     AddMarkerReq(pt, th.Missile.persistentID, WsoTheme.WorldCrimson,
-                        WsoProceduralSprites.IconAlert, null, true, true, d10, ttiSec, isLaserTarget, th.Tag);
+                        WsoProceduralSprites.IconAlert, null, true, true, d10, ttiSec, isLaserTarget, th.Tag, null, 0);
+                    incomingCount++;
                 }
             }
 
-            // 2. Laser Point-Defense Intercept target (Original Nuclear Option Green)
-            // Skip when the laser target is already an incoming bracket ([PD] suffix) or already
-            // engaged (section 3 draws its checkmark + weapon count - do not preempt it).
+            // 2. Laser Point-Defense Intercept target (Tier 1)
             if (ew != null && ew.LaserActive && ew.LaserTargetRef != null && !ew.LaserTargetRef.disabled &&
-                !laserTargetMerged && !IsAlreadyEngaged(fc, ew.LaserTargetRef) && _reqCount < BracketPoolSize)
+                !laserTargetMerged && !IsAlreadyEngaged(fc, ew.LaserTargetRef))
             {
                 if (TryProjectToCanvas(cam, ew.LaserTargetRef.transform.position, sw, sh, out Vector2 pt))
+                {
                     AddMarkerReq(pt, ew.LaserTargetRef.persistentID, WsoTheme.WorldPhosphor,
-                        WsoProceduralSprites.IconLaser, string.Empty, false, false, 0, -1, false, null);
+                        WsoProceduralSprites.IconLaser, string.Empty, false, false, 0, -1, false, null, null, 1);
+                    activeUsed++;
+                }
             }
 
-            // 3. Active Player Fire Control Engagements (Checkmark = missile already inbound,
-            //    Laser = designating, Gun = held Winchester gun target). Placed before jam links
-            //    so an engaged target always shows its missile-inbound checkmark.
+            // 3. Active Player Fire Control Engagements (Tier 1 — capped to 8 slots so threats always have room)
             if (fc != null && fc.ActiveEngagements != null)
             {
                 var eng = fc.ActiveEngagements;
-                for (int i = 0; i < eng.Count && _reqCount < BracketPoolSize; i++)
+                for (int i = 0; i < eng.Count; i++)
                 {
                     var item = eng[i];
                     if (item.Target == null || item.Target.disabled) continue;
                     if (!TryProjectToCanvas(cam, item.Target.transform.position, sw, sh, out Vector2 pt)) continue;
+                    if (activeUsed >= 8) { RecordOverflow(pt); continue; }
 
                     int n = Mathf.Clamp(item.InboundCount, 0, 32);
                     string reasonTag = item.Reason != PriorityReason.None ? PriorityReasonText.BracketTag(ru, item.Reason) : null;
                     string emptyTag = string.IsNullOrEmpty(reasonTag) && fc.IsUnitEmptyEnemy(item.Target) ? EmptyEnemyTag(ru) : null;
                     if (item.IsGunTarget)
                     {
-                        // Reason-first; the low-value "trash" note shows only when the target has
-                        // no priority reason, so the bracket and the planned marker always agree.
                         string gunTag = !string.IsNullOrEmpty(reasonTag)
                             ? reasonTag
                             : (!string.IsNullOrEmpty(emptyTag)
                                 ? emptyTag
                                 : (item.LowValue ? PriorityReasonText.LowValueTag(ru) : null));
                         AddMarkerReq(pt, item.Target.persistentID, WsoTheme.WorldAmber,
-                            WsoProceduralSprites.IconGun, "GUN", true, false, 0, -1, false, null, gunTag);
+                            WsoProceduralSprites.IconGun, "GUN", true, false, 0, -1, false, null, gunTag, 1);
+                        activeUsed++;
                     }
                     else if (n > 0)
                     {
-                        // Checkmark = a missile is already flying at this target. Never re-target it
-                        // while that missile is still inbound.
                         Color cCol = item.IsLaser ? WsoTheme.WorldPhosphor : (item.IsAam ? WsoTheme.WorldBlue : WsoTheme.WorldAmber);
                         string chkTag = item.WeaponShort ?? "";
                         AddMarkerReq(pt, item.Target.persistentID, cCol,
                             WsoProceduralSprites.IconCheck, chkTag, !string.IsNullOrEmpty(chkTag), false, 0, -1, false, null,
-                            !string.IsNullOrEmpty(reasonTag) ? reasonTag : emptyTag);
+                            !string.IsNullOrEmpty(reasonTag) ? reasonTag : emptyTag, 1);
+                        activeUsed++;
                     }
                     else if (item.HasLaserLock)
                     {
-                        // Laser designator is painting the target; missile not launched yet.
                         AddMarkerReq(pt, item.Target.persistentID, WsoTheme.WorldPhosphor,
                             WsoProceduralSprites.IconLaser, string.Empty, false, false, 0, -1, false, null,
-                            !string.IsNullOrEmpty(reasonTag) ? reasonTag : emptyTag);
+                            !string.IsNullOrEmpty(reasonTag) ? reasonTag : emptyTag, 1);
+                        activeUsed++;
                     }
                 }
             }
 
-            // 4. Offensive EW Jam Links (EW Purple): icon-only unless actively jamming a SARH/ARH seeker.
+            // 4. Offensive EW Jam Links (Tier 2 — capped to 3 slots)
             if (ew != null && ew.ActiveJamLinks != null)
             {
                 var links = ew.ActiveJamLinks;
-                for (int i = 0; i < links.Count && _reqCount < BracketPoolSize; i++)
+                for (int i = 0; i < links.Count; i++)
                 {
                     var lk = links[i];
                     var u = lk.Target;
                     if (u == null || u.disabled) continue;
                     if (!TryProjectToCanvas(cam, u.transform.position, sw, sh, out Vector2 pt)) continue;
+                    if (ewUsed >= 3) { RecordOverflow(pt); continue; }
 
                     bool activeThreat = lk.IsSarhSource || lk.IsArh;
                     string jTag = activeThreat ? (lk.IsSarhSource ? SarhTag : ArhTag) : string.Empty;
@@ -415,30 +431,36 @@ namespace SALVO
                     if (fc != null && fc.PlannedIntent.Target == u && fc.PlannedIntent.Reason != PriorityReason.None)
                         jamReason = PriorityReasonText.BracketTag(ru, fc.PlannedIntent.Reason);
                     AddMarkerReq(pt, u.persistentID, WsoTheme.WorldViolet,
-                        WsoProceduralSprites.IconJamWave, jTag, activeThreat, false, 0, -1, false, null, jamReason);
+                        WsoProceduralSprites.IconJamWave, jTag, activeThreat, false, 0, -1, false, null, jamReason, 2);
+                    ewUsed++;
                 }
             }
 
-            // 4b. Allied Resupply Markers (strictly capped: only top 4 priority allies on screen).
-            if (showResupply && resupply != null && resupply.UnitsNeedingSupply != null)
+            // 4b. Allied Resupply Markers (Tier 3 — suppressed during active threats/incoming; capped to 2 when busy, 4 when quiet).
+            bool combatSuppressResupply = incomingCount > 0 || (def != null && def.UnderAttack);
+            if (!combatSuppressResupply && showResupply && resupply != null && resupply.UnitsNeedingSupply != null)
             {
                 var needList = resupply.UnitsNeedingSupply;
-                int maxResupply = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, 8);
+                int maxResupply = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, _reqCount >= 8 ? 2 : 4);
                 int drawn = 0;
-                for (int i = 0; i < needList.Count && drawn < maxResupply && _reqCount < BracketPoolSize; i++)
+                for (int i = 0; i < needList.Count && drawn < maxResupply; i++)
                 {
                     var info = needList[i];
                     if (info.Unit == null || info.Unit.disabled) continue;
                     if (!TryProjectToCanvas(cam, info.Unit.transform.position, sw, sh, out Vector2 rPt)) continue;
-                    int pct = Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100);
-                    string rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[pct];
+                    string rLabel;
+                    if (info.AmmoPercent < 0f)
+                        rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[101];
+                    else
+                        rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
                     AddMarkerReq(rPt, info.Unit.persistentID, WsoTheme.WorldBlue,
-                        WsoProceduralSprites.CatLogistics, rLabel, true, false, 0, -1, false, null);
+                        WsoProceduralSprites.CatLogistics, rLabel, true, false, 0, -1, false, null, null, 3);
                     drawn++;
                 }
             }
 
-            // Observed-only mini-dots above native enemy icons (fc.SpottedEnemies is strictly LiveTracked).
+            // Observed-only mini-dots (Tier 4 — spatial dedup 18px dot-to-dot, 24px dot-to-bracket; capped to 8 under heavy threat).
+            int spotCap = incomingCount >= 4 ? Mathf.Min(8, SpotDotPoolSize) : SpotDotPoolSize;
             int spotUsed = 0;
             if (fc != null && fc.SpottedEnemies != null)
             {
@@ -447,23 +469,38 @@ namespace SALVO
                 Unit plannedTarget = plannedView.Target;
                 PersistentID plannedPid = plannedTarget != null ? plannedTarget.persistentID : default;
                 bool hasPlanned = plannedTarget != null;
-                for (int i = 0; i < spotted.Count && spotUsed < SpotDotPoolSize; i++)
+                for (int i = 0; i < spotted.Count && spotUsed < spotCap; i++)
                 {
                     Unit su = spotted[i];
                     if (su == null || su.disabled) continue;
                     PersistentID sid = su.persistentID;
                     if (hasPlanned && sid == plannedPid) continue;
-                    bool hasBracket = false;
+                    if (!TryProjectToCanvas(cam, su.transform.position, sw, sh, out Vector2 pt)) continue;
+                    bool nearBracket = false;
                     for (int r = 0; r < _reqCount; r++)
                     {
-                        if (_markerReqs[r].TargetId == sid) { hasBracket = true; break; }
+                        if (_markerReqs[r].TargetId == sid || (_markerReqs[r].Pt - pt).sqrMagnitude < 24f * 24f)
+                        {
+                            nearBracket = true;
+                            break;
+                        }
                     }
-                    if (hasBracket) continue;
-                    if (!TryProjectToCanvas(cam, su.transform.position, sw, sh, out Vector2 pt)) continue;
+                    if (nearBracket) continue;
+                    Vector2 dotPt = pt + new Vector2(0f, 16f);
+                    bool nearDot = false;
+                    for (int d = 0; d < spotUsed; d++)
+                    {
+                        if ((_spotDots[d].rectTransform.anchoredPosition - dotPt).sqrMagnitude < 18f * 18f)
+                        {
+                            nearDot = true;
+                            break;
+                        }
+                    }
+                    if (nearDot) continue;
                     Image dot = _spotDots[spotUsed];
                     if (dot == null) continue;
                     if (!dot.gameObject.activeSelf) dot.gameObject.SetActive(true);
-                    dot.rectTransform.anchoredPosition = pt + new Vector2(0f, 16f);
+                    dot.rectTransform.anchoredPosition = dotPt;
                     dot.rectTransform.localScale = Vector3.one;
                     dot.color = fc.IsUnitEmptyEnemy(su)
                         ? new Color(WsoTheme.TextMuted.r, WsoTheme.TextMuted.g, WsoTheme.TextMuted.b, 0.45f)
@@ -517,7 +554,30 @@ namespace SALVO
                 ref var req = ref _markerReqs[r];
                 int slotIdx = _reqToSlot[r];
 
-                if (req.HasLabel || !string.IsNullOrEmpty(req.ReasonTag))
+                // Dense cluster collapse: when >= 3 brackets sit within 36 px, collapse Tier >= 2 to icon-only.
+                bool compact = false;
+                if (req.Tier >= 2)
+                {
+                    int neighbors = 0;
+                    for (int m = 0; m < _reqCount; m++)
+                    {
+                        if (m == r) continue;
+                        if ((_markerReqs[m].Pt - req.Pt).sqrMagnitude <= 36f * 36f)
+                        {
+                            neighbors++;
+                            if (neighbors >= 2) { compact = true; break; }
+                        }
+                    }
+                }
+                req.Compact = compact;
+
+                if (compact)
+                {
+                    _pendingTagOffset = new Vector2(0f, 0f);
+                    _pendingTagAlign = 0;
+                    _pendingTagCrowded = true;
+                }
+                else if (req.HasLabel || !string.IsNullOrEmpty(req.ReasonTag))
                     SeparateTag2D(req.Pt, r, !req.IsIncoming);
                 else
                 {
@@ -530,7 +590,7 @@ namespace SALVO
                 if (!_pendingTagCrowded && req.IsIncoming)
                     label = IncomingLabel(slotIdx, in req);
 
-                SetBracketSlot(slotIdx, req.Pt, req.TargetId, req.Col, req.Symbol, label, _pendingTagCrowded ? null : req.ReasonTag);
+                SetBracketSlot(slotIdx, req.Pt, req.TargetId, req.Col, req.Symbol, label, _pendingTagCrowded ? null : req.ReasonTag, compact);
             }
 
             // Recycle every slot that this frame's reqs did not claim.
@@ -728,16 +788,71 @@ namespace SALVO
             {
                 _zoneRoot.SetActive(false);
             }
+
+            // Single "+N" cluster overflow badge over the densest suppressed 160px cell (when N >= 2).
+            if (_clusterCountLabel != null)
+            {
+                int bestBin = -1;
+                int bestCnt = 1;
+                for (int b = 0; b < _overflowBinCount; b++)
+                {
+                    if (_overflowCounts[b] > bestCnt)
+                    {
+                        bestCnt = _overflowCounts[b];
+                        bestBin = b;
+                    }
+                }
+                if (bestBin >= 0)
+                {
+                    if (!_clusterCountLabel.gameObject.activeSelf) _clusterCountLabel.gameObject.SetActive(true);
+                    _clusterCountLabel.rectTransform.anchoredPosition = _overflowCenters[bestBin] + new Vector2(0f, 34f);
+                    int idx = Mathf.Min(bestCnt, PlusNStrings.Length - 1);
+                    if (_lastClusterCountShown != idx)
+                    {
+                        _lastClusterCountShown = idx;
+                        _clusterCountLabel.text = PlusNStrings[idx];
+                    }
+                }
+                else if (_clusterCountLabel.gameObject.activeSelf)
+                {
+                    _clusterCountLabel.gameObject.SetActive(false);
+                    _lastClusterCountShown = -1;
+                }
+            }
+        }
+
+        private void RecordOverflow(Vector2 pt)
+        {
+            for (int b = 0; b < _overflowBinCount; b++)
+            {
+                if ((_overflowCenters[b] - pt).sqrMagnitude <= 160f * 160f)
+                {
+                    int n = _overflowCounts[b];
+                    _overflowCenters[b] = (_overflowCenters[b] * n + pt) / (n + 1);
+                    _overflowCounts[b] = n + 1;
+                    return;
+                }
+            }
+            if (_overflowBinCount < OverflowBinsCap)
+            {
+                _overflowCenters[_overflowBinCount] = pt;
+                _overflowCounts[_overflowBinCount] = 1;
+                _overflowBinCount++;
+            }
         }
 
         private void AddMarkerReq(
             Vector2 pt, PersistentID targetId, Color col, Sprite symbol, string label,
-            bool hasLabel, bool isIncoming, int distTenths, int ttiSec, bool pdMerged, string rawTag, string reasonTag = null)
+            bool hasLabel, bool isIncoming, int distTenths, int ttiSec, bool pdMerged, string rawTag, string reasonTag = null, byte tier = 1)
         {
-            if (_reqCount >= BracketPoolSize) return;
             for (int i = 0; i < _reqCount; i++)
             {
                 if (_markerReqs[i].TargetId == targetId) return;
+            }
+            if (_reqCount >= BracketPoolSize)
+            {
+                RecordOverflow(pt);
+                return;
             }
             ref var r = ref _markerReqs[_reqCount++];
             r.Pt = pt;
@@ -752,6 +867,8 @@ namespace SALVO
             r.PdMerged = pdMerged;
             r.RawTag = rawTag;
             r.ReasonTag = reasonTag;
+            r.Tier = tier;
+            r.Compact = false;
         }
 
         // Zero-GC incoming label cache: compare primitive fields instead of allocating a composed key.
@@ -785,7 +902,7 @@ namespace SALVO
             return label;
         }
 
-        private void SetBracketSlot(int idx, Vector2 localPt, PersistentID targetId, Color col, Sprite symbol, string label, string reasonTag)
+        private void SetBracketSlot(int idx, Vector2 localPt, PersistentID targetId, Color col, Sprite symbol, string label, string reasonTag, bool compact = false)
         {
             ref var slot = ref _brackets[idx];
             if (!slot.Root.activeSelf) slot.Root.SetActive(true);
@@ -827,6 +944,17 @@ namespace SALVO
                         if (useSingle) _brackets[s].SingleReticle.sprite = retSp;
                     }
                 }
+            }
+
+            if (slot.LastCompact != compact || _appliedReticleStyle != ReticleStyle)
+            {
+                slot.LastCompact = compact;
+                bool useSingle = ReticleStyle != MarkerReticleStyle.Brackets && slot.SingleReticle != null;
+                if (slot.Corners != null)
+                    for (int c = 0; c < 4; c++)
+                        slot.Corners[c].gameObject.SetActive(!compact && !useSingle);
+                if (slot.SingleReticle != null)
+                    slot.SingleReticle.gameObject.SetActive(!compact && useSingle);
             }
 
             if (slot.LastSymbol != symbol)
@@ -907,9 +1035,10 @@ namespace SALVO
 
         private static string[] BuildPercentTagStrings(string prefix)
         {
-            var arr = new string[101];
+            var arr = new string[102];
             for (int i = 0; i <= 100; i++)
                 arr[i] = prefix + i + "%";
+            arr[101] = prefix.Trim();
             return arr;
         }
 

@@ -2,6 +2,18 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.2]
+
+Fair-play tracking compliance, resupply marker accuracy, and dense-battle marker decluttering.
+
+### Fixed
+- **Strict faction-tracked combat heat zones (fair-play fix):** `WsoMapOverlay.ScanHeat` now reads enemy missiles exclusively from `hq.trackingDatabase` with `ti.Observed()` and anchors to the tracked missile itself (removed the `UnitRegistry.allUnits` enemy-missile scan so undetected missiles are never revealed on the map, including on MP clients). Added matching `ti.Observed()` / `IsTargetBeingTracked` guards in `ScanEnemyAA`, `WsoFireControl.Scoring`, `WsoAdvisor`, and `WsoAdaptiveLearner`.
+- **No more fake `0%` ammo resupply markers:** `WsoResupply` now filters strictly to truly rearmable consumable weapon stations (`!energy`, `rearmGround`/`rearmShip`, `Rearmable == true`) instead of counting energy/laser/EW stations with `FullAmmo = 1, Ammo = 0`. On MP clients, uses only the replicated `RearmMissionController.UnitsNeedingRearm` list and shows a clean `AMMO` / `БК` label without fabricated `0%` figures.
+- **No missiles wasted on ejected pilots or own ordnance:** filtered `PilotDismounted` and own/allied missiles out of fire-control target candidates.
+
+### Changed
+- **5-tier dense-marker decluttering & `+N` overflow badge:** prioritizes incoming threats (`Tier 0`, staggered vertically when colliding) > active locks/Laser PD (`Tier 1`, max 8) > EW jam links (`Tier 2`, max 3) > resupply (`Tier 3`, auto-hidden during incoming threats) > observed mini-dots (`Tier 4`, spatially deduplicated). In dense 36 px clusters, secondary brackets collapse cleanly to icon-only, and overflowing sectors show a compact zero-GC `+N` badge.
+
 ## [1.0.1]
 
 Kill-Feed visual & clarity update based on player feedback.

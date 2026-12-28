@@ -38,7 +38,7 @@ namespace SALVO
             _seenBuffer.Clear();
             var seen = _seenBuffer;
 
-            // 1. Official game RearmMissionController requests (top priority)
+            // 1. Official game RearmMissionController requests (top priority, replicated via SyncList)
             try
             {
                 var rmc = hq.RearmMissionController;
@@ -47,30 +47,44 @@ namespace SALVO
                     for (int i = 0; i < rmc.UnitsNeedingRearm.Count; i++)
                     {
                         var u = rmc.UnitsNeedingRearm[i];
-                        if (u == null || u.disabled || u == ac) continue;
+                        if (u == null || u.disabled || u == ac || u.NetworkHQ != hq) continue;
+                        if (!(u is GroundVehicle) && !(u is Ship)) continue;
                         if (!seen.Add(u.persistentID)) continue;
-                        AddUnit(u, acPos, true);
+                        if (ac.IsClientOnly)
+                        {
+                            // Weapon.ammo is not a SyncVar on MP clients: show clean AMMO/БК without fake 0%.
+                            AddUnit(u, acPos, true, -1f);
+                        }
+                        else
+                        {
+                            float lvl = GetUnitAmmoRatio(u, out bool hasWeapons);
+                            if (!hasWeapons || lvl > ammoThreshold) continue;
+                            AddUnit(u, acPos, true, lvl);
+                        }
                     }
                 }
             }
             catch { }
 
-            // 2. Scan friendly ground vehicles & ships with low ammo
-            var all = UnitRegistry.allUnits;
-            if (all != null)
+            // 2. Scan friendly ground vehicles & ships with low ammo (SP/Host only; Weapon.ammo is unsynced on MP clients)
+            if (!ac.IsClientOnly)
             {
-                for (int i = 0; i < all.Count; i++)
+                var all = UnitRegistry.allUnits;
+                if (all != null)
                 {
-                    var u = all[i];
-                    if (u == null || u.disabled || u == ac || u.NetworkHQ != hq) continue;
-                    if (!(u is GroundVehicle) && !(u is Ship)) continue;
-                    if (seen.Contains(u.persistentID)) continue;
-
-                    float level = GetUnitAmmoRatio(u, out bool hasWeapons);
-                    if (hasWeapons && level <= ammoThreshold)
+                    for (int i = 0; i < all.Count; i++)
                     {
-                        seen.Add(u.persistentID);
-                        AddUnit(u, acPos, false, level);
+                        var u = all[i];
+                        if (u == null || u.disabled || u == ac || u.NetworkHQ != hq) continue;
+                        if (!(u is GroundVehicle) && !(u is Ship)) continue;
+                        if (seen.Contains(u.persistentID)) continue;
+
+                        float level = GetUnitAmmoRatio(u, out bool hasWeapons);
+                        if (hasWeapons && level <= ammoThreshold)
+                        {
+                            seen.Add(u.persistentID);
+                            AddUnit(u, acPos, false, level);
+                        }
                     }
                 }
             }
@@ -82,14 +96,14 @@ namespace SALVO
         private static int ComparePriority(ResupplyUnitInfo a, ResupplyUnitInfo b)
         {
             if (a.OfficialRequest != b.OfficialRequest) return a.OfficialRequest ? -1 : 1;
-            float sa = a.Distance + a.AmmoPercent * 4000f;
-            float sb = b.Distance + b.AmmoPercent * 4000f;
+            float sa = a.Distance + Mathf.Max(0f, a.AmmoPercent) * 4000f;
+            float sb = b.Distance + Mathf.Max(0f, b.AmmoPercent) * 4000f;
             return sa.CompareTo(sb);
         }
 
         private void AddUnit(Unit u, Vector3 acPos, bool official, float precomputedLevel = -1f)
         {
-            float lvl = precomputedLevel >= 0f ? precomputedLevel : GetUnitAmmoRatio(u, out _);
+            float lvl = precomputedLevel >= 0f ? Mathf.Clamp01(precomputedLevel) : -1f;
             Sprite sp = null;
             if (u.definition != null)
                 sp = u.definition.friendlyIcon != null ? u.definition.friendlyIcon : u.definition.mapIcon;
@@ -98,11 +112,25 @@ namespace SALVO
             {
                 Unit = u,
                 Name = u.unitName ?? "Unit",
-                AmmoPercent = Mathf.Clamp01(lvl),
+                AmmoPercent = lvl,
                 Distance = Vector3.Distance(u.transform.position, acPos),
                 OfficialRequest = official,
                 Icon = sp
             });
+        }
+
+        private static bool IsRearmableAmmoStation(Unit u, WeaponStation ws)
+        {
+            if (ws == null || ws.Weapons == null || ws.Weapons.Count == 0 || ws.FullAmmo <= 0) return false;
+            WeaponInfo wi = ws.WeaponInfo;
+            if (wi == null || wi.energy) return false;
+            if (u is Ship ? !wi.rearmShip : !wi.rearmGround) return false;
+            for (int i = 0; i < ws.Weapons.Count; i++)
+            {
+                var w = ws.Weapons[i];
+                if (w != null && w.Rearmable) return true;
+            }
+            return false;
         }
 
         private static float GetUnitAmmoRatio(Unit u, out bool hasWeapons)
@@ -114,10 +142,10 @@ namespace SALVO
             for (int i = 0; i < u.weaponStations.Count; i++)
             {
                 var ws = u.weaponStations[i];
-                if (ws == null || ws.WeaponInfo == null || ws.FullAmmo <= 0) continue;
-                hasWeapons = true;
+                if (!IsRearmableAmmoStation(u, ws)) continue;
                 float a = ws.GetAmmoLevel();
                 if (float.IsNaN(a) || float.IsInfinity(a)) continue;
+                hasWeapons = true;
                 sum += Mathf.Clamp01(a);
                 count++;
             }

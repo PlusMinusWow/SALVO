@@ -49,7 +49,7 @@ namespace SALVO
                 foreach (var kv in hq.trackingDatabase)
                 {
                     var ti = kv.Value;
-                    if (ti == null || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
+                    if (ti == null || !ti.Observed() || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
                     if (u.NetworkHQ == null || u.NetworkHQ == hq || u is Missile) continue;
                     _enemies.Add(u);
                     _enemyPd.Add(WsoDoctrineStore.HasPointDefense(u));

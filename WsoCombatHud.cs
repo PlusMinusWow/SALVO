@@ -156,6 +156,7 @@ namespace SALVO
             public bool LastPdMerged;
             public bool HasDistCache;
             public int LastAlign;
+            public bool LastCompact;
         }
 
         // One frame's marker request, collected before stable slot binding.
@@ -173,6 +174,24 @@ namespace SALVO
             public bool PdMerged;
             public string RawTag;
             public string ReasonTag;
+            public byte Tier;
+            public bool Compact;
+        }
+
+        private const int OverflowBinsCap = 8;
+        private readonly Vector2[] _overflowCenters = new Vector2[OverflowBinsCap];
+        private readonly int[] _overflowCounts = new int[OverflowBinsCap];
+        private int _overflowBinCount;
+        private TMP_Text _clusterCountLabel;
+        private int _lastClusterCountShown = -1;
+        private static readonly string[] PlusNStrings = BuildPlusNStrings(32);
+
+        private static string[] BuildPlusNStrings(int max)
+        {
+            var arr = new string[max + 2];
+            for (int i = 0; i <= max; i++) arr[i] = "+" + i;
+            arr[max + 1] = "+" + max + "+";
+            return arr;
         }
 
         private GameObject _worldOverlayRoot;
@@ -922,7 +941,13 @@ namespace SALVO
                     _pendingTagCrowded = true;
                     return;
                 }
-                chosen = 4; // Incoming threat countdown always stays visible cleanly below distance.
+                // Incoming threats always stay visible: stagger vertically by index to avoid stacking.
+                float ySpread = ((selfReqIdx % 3) - 1) * 18f;
+                _pendingTagOffset = new Vector2(0f, -36f + ySpread);
+                _pendingTagAlign = 2;
+                if (_placedTagCount < PlacedTagsCap)
+                    _placedTags[_placedTagCount++] = pt + _pendingTagOffset;
+                return;
             }
 
             _pendingTagOffset = TagCandOffsets[chosen];

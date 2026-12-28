@@ -129,7 +129,7 @@ namespace SALVO
             foreach (var kv in hq.trackingDatabase)
             {
                 var ti = kv.Value;
-                if (ti == null || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
+                if (ti == null || !ti.Observed() || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
                 if (u.NetworkHQ == null || u.NetworkHQ == hq) continue;
                 if (u is Aircraft || u is Missile) continue;
                 if (!WsoDoctrineStore.HasPointDefense(u)) continue;
@@ -335,14 +335,27 @@ namespace SALVO
                     1.2f);
             }
 
-            // 2. Enemy concentrations (convoys, ships, bases, aircraft) from the HQ picture.
+            // 2. Enemy concentrations (convoys, ships, bases, aircraft) and tracked missiles from the HQ picture.
             if (hq.trackingDatabase != null)
             {
                 foreach (var kv in hq.trackingDatabase)
                 {
                     var ti = kv.Value;
-                    if (ti == null || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
-                    if (u.NetworkHQ == null || u.NetworkHQ == hq || u is Missile) continue;
+                    if (ti == null || !ti.Observed() || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
+                    if (u.NetworkHQ == null || u.NetworkHQ == hq) continue;
+
+                    if (u is Missile mi)
+                    {
+                        if (mi.MissedTarget() || mi.LosingGround()) continue;
+                        float mr = 250f;
+                        var wi = mi.GetWeaponInfo();
+                        if (wi != null && wi.targetRequirements.maxRange > 500f)
+                            mr = wi.targetRequirements.maxRange * 0.05f;
+                        mr = Mathf.Clamp(mr, 250f, 900f);
+                        // Strictly anchor to the tracked missile itself (never an untracked mi.owner).
+                        AddHeatSource(mi, mi.transform.position, mr, 2.0f);
+                        continue;
+                    }
 
                     float val = u.definition != null ? Mathf.Max(1f, u.definition.value) : 1f;
                     float r = Mathf.Clamp(u.maxRadius * 2.5f, 80f, 450f);
@@ -351,23 +364,6 @@ namespace SALVO
                     else if (u is Ship) { r *= 2.0f; w *= 2f; }
                     else if (u is Building) { r *= 2.0f; w *= 1.5f; }
                     AddHeatSource(u, u.transform.position, r, w);
-                }
-            }
-
-            // 3. Missiles in flight = actual combat right now.
-            var all = UnitRegistry.allUnits;
-            if (all != null)
-            {
-                for (int i = 0; i < all.Count; i++)
-                {
-                    if (!(all[i] is Missile mi) || mi == null || mi.disabled) continue;
-                    if (mi.NetworkHQ == null || mi.NetworkHQ == hq) continue;
-                    float r = 250f;
-                    var wi = mi.GetWeaponInfo();
-                    if (wi != null && wi.targetRequirements.maxRange > 500f)
-                        r = wi.targetRequirements.maxRange * 0.05f;
-                    r = Mathf.Clamp(r, 250f, 900f);
-                    AddHeatSource(mi.owner != null ? mi.owner : mi, mi.transform.position, r, 2.0f);
                 }
             }
 

@@ -12,7 +12,7 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.1";
+        public const string PluginVersion = "1.0.2";
 
         internal static new ManualLogSource Logger;
 

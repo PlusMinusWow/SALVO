@@ -290,7 +290,7 @@ namespace SALVO
             if (all == null) return default;
             for (int i = 0; i < all.Count; i++)
             {
-                if (all[i] is Missile mi && !mi.disabled && mi.owner == ac && !mi.MissedTarget() && !mi.LosingGround())
+                if (all[i] is Missile mi && !mi.disabled && IsPlayerMissile(mi, ac) && !mi.MissedTarget() && !mi.LosingGround())
                 {
                     WeaponInfo mwi = null;
                     try { mwi = mi.GetWeaponInfo(); } catch { }
@@ -319,7 +319,7 @@ namespace SALVO
             // 2. Live laser-guided missiles whose targetID still points at this target (salvo of 2 rockets -> map both).
             for (int i = 0; i < all.Count; i++)
             {
-                if (all[i] is Missile mi && !mi.disabled && mi.owner == ac && !mi.MissedTarget() && !mi.LosingGround())
+                if (all[i] is Missile mi && !mi.disabled && IsPlayerMissile(mi, ac) && !mi.MissedTarget() && !mi.LosingGround())
                 {
                     PersistentID tid = mi.targetID;
                     if (tid.NotValid && MissileTargetField != null && MissileTargetField.GetValue(mi) is Unit mt && mt != null)
@@ -339,7 +339,7 @@ namespace SALVO
                 Vector3 tgtPos = target.transform.position;
                 for (int i = 0; i < all.Count; i++)
                 {
-                    if (all[i] is Missile mi && !mi.disabled && mi.owner == ac && !mi.MissedTarget() && !mi.LosingGround())
+                    if (all[i] is Missile mi && !mi.disabled && IsPlayerMissile(mi, ac) && !mi.MissedTarget() && !mi.LosingGround())
                     {
                         if (_releasedLaserMissileToTarget.ContainsKey(mi.persistentID)) continue;
                         PersistentID tid = mi.targetID;

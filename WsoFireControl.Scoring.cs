@@ -1446,6 +1446,7 @@ namespace SALVO
                 {
                     var mi = mws.knownMissiles[i];
                     if (mi == null || mi.disabled || mi.MissedTarget()) continue;
+                    if (IsPlayerMissile(mi, ac) || (hq != null && mi.NetworkHQ == hq)) continue;
                     WeaponInfo mwi = null;
                     try { mwi = mi.GetWeaponInfo(); } catch { }
                     bool isHeavy = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon || mwi.targetRequirements.maxRange >= 18000f);
@@ -1473,17 +1474,18 @@ namespace SALVO
                     var ti = kv.Value;
                     if (ti == null) continue;
                     if (!ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
+                    if (u is PilotDismounted) continue;
                     if (u == ac || u.NetworkHQ == null || u.NetworkHQ == hq) continue;
                     if (u is Missile trackedMi)
                     {
-                        if (trackedMi.MissedTarget()) continue;
+                        if (trackedMi.MissedTarget() || IsPlayerMissile(trackedMi, ac)) continue;
                         if (_seenBuffer.Add(trackedMi.persistentID))
                         {
                             _candidates.Add(new Candidate
                             {
                                 Unit = trackedMi,
-                                LiveTracked = true,
-                                TrackAge = 0f,
+                                LiveTracked = ti.Observed(),
+                                TrackAge = Mathf.Max(0f, Time.timeSinceLevelLoad - ti.lastSpottedTime),
                                 Category = TargetCategory.IncomingMissile,
                                 IsPointDefense = false
                             });

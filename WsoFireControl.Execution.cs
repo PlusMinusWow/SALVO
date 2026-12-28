@@ -9,6 +9,9 @@ namespace SALVO
     public sealed partial class WsoFireControl
     {
 
+        private static bool IsPlayerMissile(Missile mi, Aircraft ac) =>
+            mi != null && ac != null && (mi.owner == ac || (!ac.persistentID.NotValid && mi.ownerID == ac.persistentID));
+
         // Runs at 10 Hz even when SAFE or Winchester so 3D world markers stay live and accurate.
         public void RefreshEngagementsOverlay(Aircraft ac)
         {

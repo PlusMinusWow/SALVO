@@ -6,7 +6,7 @@
 
 [![Nuclear Option 0.35.4](https://img.shields.io/badge/Nuclear_Option-0.35.4-1f2937?style=flat-square)](https://store.steampowered.com/app/2168680/Nuclear_Option/)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-2ea44f?style=flat-square)](https://github.com/BepInEx/BepInEx)
-[![Version 1.0.1](https://img.shields.io/badge/Version-1.0.1-16a34a?style=flat-square)](#install--build)
+[![Version 1.0.2](https://img.shields.io/badge/Version-1.0.2-16a34a?style=flat-square)](#install--build)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![C# / .NET](https://img.shields.io/badge/C%23-%2F_.NET_Standard_2.1-2563eb?style=flat-square)](#install--build)
 [![Author: PlusMinus](https://img.shields.io/badge/Author-PlusMinus-111827?style=flat-square)](https://github.com/PlusMinusWow)
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Early public release — active development.** `v1.0.1` is an early build that will be updated frequently as player feedback comes in.
+> **Early public release — active development.** `v1.0.2` is an early build that will be updated frequently as player feedback comes in.
 >
 > Found a bug or have an idea? Please open a report in **[GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues)** using the structured template (aircraft, weapon/mode, what happened vs. what you expected, plus screenshots or `BepInEx/LogOutput.log` / `flight_recorder.csv` if available). Clear reports help us reproduce and fix issues fast.
 
