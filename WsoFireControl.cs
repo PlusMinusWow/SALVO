@@ -275,6 +275,7 @@ namespace SALVO
 
         public IReadOnlyList<EngagedTargetView> ActiveEngagements => _activeEngagements;
         public IReadOnlyList<Unit> SpottedEnemies => _spottedEnemies;
+        public void ClearSpottedEnemies() => _spottedEnemies.Clear();
         public PlannedIntentView PlannedIntent { get; private set; }
         public WsoIntentIcon ActiveIntentIcon { get; private set; }
         public float ActiveTargetDistKm { get; private set; }

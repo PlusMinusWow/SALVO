@@ -154,6 +154,28 @@ namespace SALVO
                     string method = parts[0];
                     string path = parts[1];
 
+                    // Strict local-only origin gate: reject any foreign Origin before dispatch.
+                    string origin = null;
+                    int headerEnd = req.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                    string headerBlock = headerEnd >= 0 ? req.Substring(0, headerEnd) : req;
+                    string[] headerLines = headerBlock.Split('\n');
+                    for (int li = 1; li < headerLines.Length; li++)
+                    {
+                        string line = headerLines[li].Trim();
+                        if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            origin = line.Substring(7).Trim();
+                            break;
+                        }
+                    }
+                    if (origin != null &&
+                        !string.Equals(origin, "http://127.0.0.1:7842", StringComparison.Ordinal) &&
+                        !string.Equals(origin, "http://localhost:7842", StringComparison.Ordinal))
+                    {
+                        WriteHttp(ns, "403 Forbidden", "text/plain", "forbidden");
+                        return;
+                    }
+
                     if (method == "GET" && (path == "/" || path.StartsWith("/index", StringComparison.OrdinalIgnoreCase)))
                     {
                         WriteHttp(ns, "200 OK", "text/html; charset=utf-8", HtmlPage);
@@ -190,7 +212,7 @@ namespace SALVO
                 "Content-Type: " + contentType + "\r\n" +
                 "Content-Length: " + payload.Length + "\r\n" +
                 "Cache-Control: no-store\r\n" +
-                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Origin: http://127.0.0.1:7842\r\n" +
                 "Access-Control-Allow-Headers: Content-Type\r\n" +
                 "Connection: close\r\n\r\n";
             byte[] hdrBytes = Encoding.ASCII.GetBytes(hdr);

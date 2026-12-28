@@ -12,7 +12,7 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.2";
+        public const string PluginVersion = "1.0.3";
 
         internal static new ManualLogSource Logger;
 
@@ -487,10 +487,14 @@ namespace SALVO
             {
                 _missionRef = curMission;
                 _fireControl?.ClearPriorityZone();
+                _fireControl?.ClearSpottedEnemies();
             }
             isMpClient = _local != null && _local.IsClientOnly;
             if (isMpClient)
+            {
                 _armed = false;
+                _fireControl?.ClearSpottedEnemies();
+            }
 
             bool inputFocused = IsTextInputFocused();
             bool flightKeysAllowed = !inputFocused && _local != null && (Time.timeScale > 0f || DynamicMap.mapMaximized);
@@ -757,7 +761,8 @@ namespace SALVO
             if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
             {
                 _fireControl.ClearPriorityZone();
-                _flightRecorder?.Event("ZONE_CLEAR", "");
+                if (_local == null || !_local.IsClientOnly)
+                    _flightRecorder?.Event("ZONE_CLEAR", "");
                 Logger.LogInfo("[SALVO] priority zone cleared.");
                 WsoUiEvents.Push(CalloutKind.State, "ZONE CLEARED", "ЗОНА СНЯТА", "PRIORITY OFF", "ПРИОРИТЕТ ВЫКЛ");
                 return;
@@ -808,7 +813,8 @@ namespace SALVO
         private void PushZoneCallout()
         {
             string km = WsoTheme.FmtKm(_priorityZoneRadius.Value * 0.001f);
-            _flightRecorder?.Event("ZONE_SET", km + " km");
+            if (_local == null || !_local.IsClientOnly)
+                _flightRecorder?.Event("ZONE_SET", km + " km");
             WsoUiEvents.Push(CalloutKind.State,
                 $"ZONE {km} km · x2.0-4.5", $"ЗОНА {km} км · x2.0-4.5",
                 "PRIORITY ENGINE", "ПРИОРИТЕТ ДВИГАТЕЛЮ");

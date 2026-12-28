@@ -181,36 +181,11 @@ namespace SALVO
             return u != null && _emptyEnemies.Contains(u.persistentID);
         }
 
-        // Winchester-enemy tracking: an enemy with weapon stations but zero ammo across all of
-        // them is marked empty; returns true when at least one armed enemy is still tracked.
+        // Fair-play: do not poll hidden enemy weapon stations/ammo; "empty enemy" heuristic disabled.
         private bool RefreshEmptyEnemyTracking()
         {
             _emptyEnemies.Clear();
-            bool hasArmedEnemy = false;
-            for (int ci = 0; ci < _candidates.Count; ci++)
-            {
-                Unit u = _candidates[ci].Unit;
-                if (!(u is GroundVehicle || u is Aircraft || u is Ship)) continue;
-                var stations = u.weaponStations;
-                if (stations == null || stations.Count == 0) continue;
-                bool hasWeapon = false;
-                bool hasAmmo = false;
-                for (int si = 0; si < stations.Count; si++)
-                {
-                    var ws = stations[si];
-                    if (ws == null || ws.WeaponInfo == null) continue;
-                    var wi = ws.WeaponInfo;
-                    if (wi.jammer || wi.energy) continue;
-                    if (ws.FullAmmo > 0) hasWeapon = true;
-                    ws.AccountAmmo();
-                    if (ws.Ammo > 0) hasAmmo = true;
-                }
-                if (hasWeapon && !hasAmmo)
-                    _emptyEnemies.Add(u.persistentID);
-                else if (hasAmmo)
-                    hasArmedEnemy = true;
-            }
-            return hasArmedEnemy;
+            return false;
         }
 
         // The game's own target-selection rule (CombatHUD.TargetSelect -> CombatAI.AnalyzeTarget
@@ -1558,27 +1533,7 @@ namespace SALVO
 
         private static bool CanEngageStaleTrack(WeaponInfo info, Unit target, float distM, float trackAge)
         {
-            if (info == null || target == null) return false;
-            if (info.overHorizon || info.glideBomb || info.bomb || info.strategic ||
-                info.effectiveness.antiRadar > 0.3f) return true;
-            // Laser-guided weapons: the WSO lases the target itself (designator range + LOS gates still apply).
-            if (info.laserGuided) return true;
-            // Buildings never move. Mobile surface units in the HQ tracking list are live objects, so the
-            // attack uses their real position; allow a generous window instead of freezing on an old stamp.
-            if (target is Building) return true;
-            if (target is GroundVehicle || target is Ship) return trackAge <= 180f;
-            if (!(target is Aircraft)) return true;
-            if (trackAge > 60f) return false;
-
-            // A mark that has not moved far can still be found by the missile's own
-            // active radar or IR seeker even when HQ no longer has a live track.
-            // Prefab seeker presence is cached in WeaponMeta -> zero GetComponent here.
-            var meta = GetWeaponMeta(info);
-            if (meta.PrefabMissile != null && distM <= info.targetRequirements.maxRange * 0.9f)
-            {
-                if (meta.PrefabHasActiveOrIrSeeker)
-                    return true;
-            }
+            // Fair-play: never auto-fire on stale/unobserved tracks using live coordinates.
             return false;
         }
 

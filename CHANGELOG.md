@@ -2,6 +2,18 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.3]
+
+Full fair-play audit hardening across EW, fire control, gun targeting, MP-client passive mode, and the local MFD companion server.
+
+### Fixed
+- **Strict sensor-only missile threat cache (`WsoEnergyEW.cs`):** replaced the `UnitRegistry.allUnits` enemy-missile scan in `RefreshThreatMissileCache` with strictly observed sources (`ac.GetMissileWarningSystem().knownMissiles` + `hq.trackingDatabase` with `ti.Observed()`), and immediately clears `_selectedLaserTarget` when no longer tracked by HQ or MWS.
+- **Zero stale-track auto-fire (`WsoFireControl.Scoring.cs`):** `CanEngageStaleTrack` now strictly returns `false` so weapons never auto-fire on unobserved tracks using live coordinates.
+- **No hidden enemy ammo inspection (`WsoFireControl.Scoring.cs`):** removed enemy `weaponStations`/`Ammo` polling in `RefreshEmptyEnemyTracking`.
+- **Gun targeting strictly live-tracked (`WsoFireControl.Gun.cs`):** removed the `!(t is Missile)` bypass so gun target selection requires `cand.LiveTracked` for all targets including missiles.
+- **Local-only CORS & Origin gate (`WsoMfdCompanionServer.cs`):** replaced `Access-Control-Allow-Origin: *` with `http://127.0.0.1:7842` and added a `403 Forbidden` gate rejecting any non-local `Origin` header before dispatching requests.
+- **Strict MP-client passive guards (`WsoAdaptiveLearner.cs`, `SalvoPlugin.cs`):** moved `PollAirbaseAndNukeEvents()` and `SaveIfDirty()` behind the `!enabled || localAc == null || localAc.IsClientOnly` guard, guarded `ZONE_SET`/`ZONE_CLEAR` recorder events against MP clients, and cleared `SpottedEnemies` on mission changes and MP-client transitions.
+
 ## [1.0.2]
 
 Fair-play tracking compliance, resupply marker accuracy, and dense-battle marker decluttering.

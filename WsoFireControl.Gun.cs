@@ -284,7 +284,7 @@ namespace SALVO
                     Unit t = cand.Unit;
                     if (t == null || t.disabled) continue;
                     // Anti-cheat guard: never lock gun onto enemies not currently observed by sensors.
-                    if (!cand.LiveTracked && !(t is Missile)) continue;
+                    if (!cand.LiveTracked) continue;
                     if (t is Missile gm)
                     {
                         if (gm.MissedTarget()) continue;

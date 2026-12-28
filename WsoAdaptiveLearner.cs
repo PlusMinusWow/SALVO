@@ -742,12 +742,12 @@ namespace SALVO
                     _subscribed = false;
                 }
                 catch { }
-                SaveIfDirty();
             }
 
-            PollAirbaseAndNukeEvents();
+            if (!enabled || localAc == null || localAc.IsClientOnly) return;
 
-            if (!enabled) return;
+            PollAirbaseAndNukeEvents();
+            SaveIfDirty();
 
             if (Time.timeScale > 0f && Time.time >= _nextScanSimTime)
             {

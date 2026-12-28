@@ -136,6 +136,7 @@ namespace SALVO
 
         private readonly Dictionary<UnitDefinition, DefFlags> _defCache = new Dictionary<UnitDefinition, DefFlags>(64);
         private readonly List<Missile> _cachedThreatMissiles = new List<Missile>(48);
+        private readonly HashSet<PersistentID> _threatMissileSeen = new HashSet<PersistentID>();
         private readonly List<LaserCandidate> _laserCandidates = new List<LaserCandidate>(32);
         private readonly Aircraft[] _offTopAc = new Aircraft[6];
         private readonly float[] _offTopScore = new float[6];
@@ -1332,21 +1333,54 @@ namespace SALVO
         private void RefreshThreatMissileCache(Aircraft ac, float scanRangeM)
         {
             _cachedThreatMissiles.Clear();
+            _threatMissileSeen.Clear();
             var hq = ac.NetworkHQ;
-            var all = UnitRegistry.allUnits;
-            if (all == null || hq == null) return;
+            if (hq == null) return;
 
             Vector3 acPos = ac.transform.position;
             float maxScanR2 = scanRangeM * scanRangeM;
 
-            for (int i = 0; i < all.Count; i++)
+            var mws = ac.GetMissileWarningSystem();
+            if (mws != null && mws.knownMissiles != null)
             {
-                var u = all[i];
-                if (!(u is Missile mi) || mi.disabled) continue;
-                if (mi.NetworkHQ == hq) continue; // Friendly missile
-                if (mi.MissedTarget() || mi.LosingGround()) continue;
-                if ((mi.transform.position - acPos).sqrMagnitude > maxScanR2) continue;
-                _cachedThreatMissiles.Add(mi);
+                var known = mws.knownMissiles;
+                for (int i = 0; i < known.Count; i++)
+                {
+                    var mi = known[i];
+                    if (mi == null || mi.disabled) continue;
+                    if (mi.NetworkHQ == null || mi.NetworkHQ == hq) continue;
+                    if ((mi.transform.position - acPos).sqrMagnitude > maxScanR2) continue;
+                    if (_threatMissileSeen.Add(mi.persistentID))
+                        _cachedThreatMissiles.Add(mi);
+                }
+            }
+
+            if (hq.trackingDatabase != null)
+            {
+                foreach (var kv in hq.trackingDatabase)
+                {
+                    var ti = kv.Value;
+                    if (ti == null || !ti.Observed()) continue;
+                    if (!ti.TryGetUnit(out Unit u) || !(u is Missile mi) || mi.disabled || mi.NetworkHQ == null || mi.NetworkHQ == hq) continue;
+                    if ((mi.transform.position - acPos).sqrMagnitude > maxScanR2) continue;
+                    if (_threatMissileSeen.Add(mi.persistentID))
+                        _cachedThreatMissiles.Add(mi);
+                }
+            }
+
+            if (_selectedLaserTarget != null)
+            {
+                bool trackedByHq = hq.IsTargetBeingTracked(_selectedLaserTarget);
+                bool inMws = false;
+                if (!trackedByHq && mws != null && mws.knownMissiles != null)
+                    inMws = mws.knownMissiles.Contains(_selectedLaserTarget);
+                if (!trackedByHq && !inMws)
+                {
+                    _selectedLaserTarget = null;
+                    LaserTargetRef = null;
+                    LaserActive = false;
+                    LaserTargetName = "";
+                }
             }
         }
 
