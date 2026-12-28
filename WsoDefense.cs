@@ -80,6 +80,34 @@ namespace SALVO
         private bool _hasSavedIrThrottle;
         private float _savedIrThrottle;
         private float _irThrottleHoldUntil;
+        private Aircraft _cachedRotorAc;
+        private bool _cachedIsRotorcraft;
+
+        // Cached per-aircraft rotorcraft check: helicopters/tiltrotors must never drop collective/throttle to 0% on IR alerts.
+        private bool IsRotorcraft(Aircraft ac)
+        {
+            if (ac == null) return false;
+            if (ReferenceEquals(_cachedRotorAc, ac)) return _cachedIsRotorcraft;
+            _cachedRotorAc = ac;
+            bool isRotor = false;
+            try
+            {
+                if (ac.GetComponentInChildren<RotorShaft>(true) != null)
+                    isRotor = true;
+            }
+            catch { }
+            if (!isRotor)
+            {
+                string n = (ac.definition != null && !string.IsNullOrEmpty(ac.definition.unitName)
+                    ? ac.definition.unitName
+                    : ac.name) ?? "";
+                string lo = n.ToLowerInvariant();
+                if (lo.Contains("chicane") || lo.Contains("ibis") || lo.Contains("tarantula") || lo.Contains("heli"))
+                    isRotor = true;
+            }
+            _cachedIsRotorcraft = isRotor;
+            return isRotor;
+        }
         private PersistentID _notchLockId;
         private float _notchLockUntil;
         private Aircraft _lastAc;
@@ -156,6 +184,11 @@ namespace SALVO
         public void EnforceAutoThrottle(Aircraft ac)
         {
             if (!AutoThrottleActive || ac == null || ac.disabled) return;
+            if (IsRotorcraft(ac))
+            {
+                ReleaseAutoThrottle(ac);
+                return;
+            }
             var pps = TryGetPlayerState(ac);
             ApplyThrottleValue(ac, pps, ComputeZeroSimThrottle(pps), 0f);
         }
@@ -696,10 +729,12 @@ namespace SALVO
 
             // Smart IR auto-throttle: cuts throttle to 0% while an IR missile is closing above 65 m AGL,
             // saves the pilot's previous throttle, and restores it smoothly after threat clears (0.6 s hold).
-            bool irUrgent = urgentIr != null && urgentIrTti <= 6.0f;
+            // Never active on helicopters/rotorcraft (cutting collective/throttle drops lift instead of cooling jets).
+            bool isRotorcraft = IsRotorcraft(ac);
+            bool irUrgent = !isRotorcraft && urgentIr != null && urgentIrTti <= 6.0f;
             bool safeToCut = false;
-            try { safeToCut = ac.radarAlt > 65f && !ac.IsLanded(); } catch { }
-            if (autoThrottleIr && !ac.IsClientOnly)
+            try { safeToCut = !isRotorcraft && ac.radarAlt > 65f && !ac.IsLanded(); } catch { }
+            if (!isRotorcraft && autoThrottleIr && !ac.IsClientOnly)
             {
                 SuggestCutThrottleForIr = false;
                 if (irUrgent && safeToCut)

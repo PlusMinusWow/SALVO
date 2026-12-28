@@ -2,6 +2,17 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.4]
+
+Helicopter IR-defense fix and cleaner allied resupply visibility in 3D, on the corner minimap, and on the maximized 2D map.
+
+### Fixed
+- **No IR auto-throttle on helicopters & rotorcraft (`WsoDefense.cs`):** automatically detects rotorcraft (`RotorShaft` component + Chicane/Ibis/Tarantula fallback, cached per aircraft) and disables both automatic IR throttle cut and the `THR 0 · IR` HUD cue so collective/lift is never dropped during an IR alert. Auto-flares continue working normally.
+
+### Changed
+- **Compact above-unit allied resupply badges (`WsoCombatHud.cs`, `WsoHudWorldMarkers.cs`):** replaced full target-selection brackets around low-ammo allies with clean borderless icon + `%` tags positioned above each unit (`+24 px`) with `28 px` cluster deduplication so dense formations stay readable.
+- **Minimap & 2D map resupply icons (`WsoMapOverlay.cs`, `SalvoPlugin.cs`):** added native `DynamicMap.i.infoLayer` resupply icons above low-ammo allies on both the corner minimap (compact icon, `14 px` dedup) and the maximized 2D map (icon + `%` / `AMMO` label, `22 px` dedup). Works independently of AA range rings whenever `ShowResupplyMarkers` is enabled.
+
 ## [1.0.3]
 
 Full fair-play audit hardening across EW, fire control, gun targeting, MP-client passive mode, and the local MFD companion server.

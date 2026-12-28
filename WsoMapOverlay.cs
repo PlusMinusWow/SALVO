@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -36,6 +37,25 @@ namespace SALVO
             public float Intensity;
         }
 
+        private struct ResupplyMapSlot
+        {
+            public GameObject Root;
+            public RectTransform Rt;
+            public Image Icon;
+            public TextMeshProUGUI Label;
+            public string LastText;
+        }
+        private const int ResupplyMapPoolCap = 24;
+        private readonly List<ResupplyMapSlot> _resupplyMapPool = new List<ResupplyMapSlot>(ResupplyMapPoolCap);
+        private static readonly string[] MapPctStrings = BuildMapPctStrings();
+
+        private static string[] BuildMapPctStrings()
+        {
+            var arr = new string[101];
+            for (int i = 0; i <= 100; i++) arr[i] = i + "%";
+            return arr;
+        }
+
         private readonly List<ThreatBubble> _bubbles = new List<ThreatBubble>(64);
         public IReadOnlyList<ThreatBubble> Bubbles => _bubbles;
         private readonly List<Image> _ringPool = new List<Image>(32);
@@ -56,7 +76,8 @@ namespace SALVO
         private static readonly Color SamRingCol = new Color(1.0f, 0.22f, 0.22f, 0.22f);
         private static readonly Color AaRingCol  = new Color(1.0f, 0.60f, 0.18f, 0.18f);
 
-        public void Update(Aircraft ac, bool showRings, AaRingsMode ringsMode = AaRingsMode.AllWithHeat)
+        public void Update(Aircraft ac, bool showRings, AaRingsMode ringsMode = AaRingsMode.AllWithHeat,
+            WsoResupply resupply = null, bool showResupply = false, bool ru = false)
         {
             _ringsMode = ringsMode;
             if (ac == null || ac.disabled || ac.NetworkHQ == null)
@@ -71,6 +92,7 @@ namespace SALVO
                 HideAllRings();
                 HideZoneRing();
                 HideAllHeat();
+                HideAllResupplyMap();
                 return;
             }
 
@@ -98,15 +120,18 @@ namespace SALVO
                 HideAllRings();
                 HideZoneRing();
                 HideAllHeat();
-                return;
             }
-
-            // Combat hot zones: AA overlap + active missiles + enemy concentrations.
-            if (Time.time >= _nextHeatScan)
+            else if (Time.time >= _nextHeatScan)
             {
                 _nextHeatScan = Time.time + 0.9f;
                 ScanHeat(ac);
             }
+
+            if (!showResupply || resupply == null)
+                HideAllResupplyMap();
+
+            if (!showRings && (!showResupply || resupply == null))
+                return;
 
             var dm = DynamicMap.i;
             bool mapStateChanged = DynamicMap.mapMaximized != _lastMapMaximized ||
@@ -117,7 +142,7 @@ namespace SALVO
             {
                 _nextSync = Time.unscaledTime + 0.20f;
                 _lastMapMaximized = DynamicMap.mapMaximized;
-                SyncNativeMapRings();
+                SyncNativeMapOverlays(showRings, resupply, showResupply, ru);
             }
         }
 
@@ -147,13 +172,14 @@ namespace SALVO
             }
         }
 
-        private void SyncNativeMapRings()
+        private void SyncNativeMapOverlays(bool showRings, WsoResupply resupply, bool showResupply, bool ru)
         {
             var dm = DynamicMap.i;
             if (dm == null || dm.infoLayer == null)
             {
                 HideAllRings();
                 HideAllHeat();
+                HideAllResupplyMap();
                 return;
             }
 
@@ -167,6 +193,9 @@ namespace SALVO
                 for (int i = 0; i < _heatPool.Count; i++)
                     if (_heatPool[i] != null) UnityEngine.Object.Destroy(_heatPool[i].gameObject);
                 _heatPool.Clear();
+                for (int i = 0; i < _resupplyMapPool.Count; i++)
+                    if (_resupplyMapPool[i].Root != null) UnityEngine.Object.Destroy(_resupplyMapPool[i].Root);
+                _resupplyMapPool.Clear();
                 if (_zoneRingImg != null)
                 {
                     UnityEngine.Object.Destroy(_zoneRingImg.gameObject);
@@ -176,58 +205,193 @@ namespace SALVO
                 _lastM2px = -1f;
             }
 
-            if (_ringSprite == null) _ringSprite = BuildCrispRingSprite(512);
-
             float m2px = dm.MetersToPixels();
             _lastM2px = m2px;
-            if (m2px <= 0.0001f)
+
+            if (showRings)
             {
-                HideAllRings();
-                HideAllHeat();
+                if (_ringSprite == null) _ringSprite = BuildCrispRingSprite(512);
+                if (m2px <= 0.0001f)
+                {
+                    HideAllRings();
+                    HideAllHeat();
+                }
+                else
+                {
+                    int used = 0;
+                    for (int i = 0; i < _bubbles.Count; i++)
+                    {
+                        var b = _bubbles[i];
+                        if (b.Unit == null || b.Unit.disabled) continue;
+                        if (_ringsMode == AaRingsMode.SamOnly && !b.IsSam) continue;
+                        if (!dm.TryGetIcon(b.Unit, out UnitMapIcon icon) || icon == null || !icon.gameObject.activeInHierarchy)
+                            continue;
+
+                        Image img = GetOrCreateRing(used, parent);
+                        if (img == null) continue;
+
+                        if (!img.gameObject.activeSelf) img.gameObject.SetActive(true);
+                        RectTransform rt = img.rectTransform;
+
+                        Vector3 targetPos = icon.transform.position;
+                        if ((rt.position - targetPos).sqrMagnitude > 2.0f)
+                            rt.position = targetPos;
+
+                        // Convert meters to DynamicMap local units (only dirty RectTransform when size actually changed!)
+                        float diam = b.RangeMeters * m2px * 2f;
+                        if (Mathf.Abs(rt.sizeDelta.x - diam) > 1.0f)
+                            rt.sizeDelta = new Vector2(diam, diam);
+
+                        Color targetCol = b.IsSam ? SamRingCol : AaRingCol;
+                        if (img.color != targetCol)
+                            img.color = targetCol;
+
+                        used++;
+                    }
+
+                    for (int i = used; i < _ringPool.Count; i++)
+                    {
+                        if (_ringPool[i] != null && _ringPool[i].gameObject.activeSelf)
+                            _ringPool[i].gameObject.SetActive(false);
+                    }
+
+                    if (_ringsMode == AaRingsMode.AllWithHeat) SyncHeatZones(parent, m2px);
+                    else HideAllHeat();
+
+                    SyncZoneRing(parent, m2px);
+                }
+            }
+
+            if (showResupply && resupply != null)
+                SyncResupplyMapIcons(dm, parent, resupply, ru);
+            else
+                HideAllResupplyMap();
+        }
+
+        private void HideAllResupplyMap()
+        {
+            for (int i = 0; i < _resupplyMapPool.Count; i++)
+            {
+                if (_resupplyMapPool[i].Root != null && _resupplyMapPool[i].Root.activeSelf)
+                    _resupplyMapPool[i].Root.SetActive(false);
+            }
+        }
+
+        private ResupplyMapSlot GetOrCreateResupplyMapSlot(int index, Transform parent)
+        {
+            while (_resupplyMapPool.Count <= index)
+            {
+                var go = new GameObject("SalvoMapResupply_" + _resupplyMapPool.Count, typeof(RectTransform));
+                go.transform.SetParent(parent, false);
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(44f, 14f);
+
+                var ico = WsoTheme.CreateImage(go.transform, "Ico", WsoProceduralSprites.CatLogistics, WsoTheme.WorldBlue, false);
+                ico.raycastTarget = false;
+                ico.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                ico.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                ico.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                ico.rectTransform.anchoredPosition = Vector2.zero;
+                ico.rectTransform.sizeDelta = new Vector2(11f, 11f);
+
+                var lbl = WsoTheme.CreateText(go.transform, "Lbl", "", 9f, WsoTheme.WorldBlue, TextAlignmentOptions.MidlineLeft, WsoTheme.FindNativeFont());
+                lbl.textWrappingMode = TextWrappingModes.NoWrap;
+                lbl.fontStyle = FontStyles.Bold;
+                lbl.raycastTarget = false;
+                lbl.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                lbl.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                lbl.rectTransform.pivot = new Vector2(0f, 0.5f);
+                lbl.rectTransform.anchoredPosition = new Vector2(8f, 0f);
+                lbl.rectTransform.sizeDelta = new Vector2(34f, 13f);
+                lbl.gameObject.SetActive(false);
+
+                go.SetActive(false);
+                _resupplyMapPool.Add(new ResupplyMapSlot
+                {
+                    Root = go,
+                    Rt = rt,
+                    Icon = ico,
+                    Label = lbl,
+                    LastText = null
+                });
+            }
+            return _resupplyMapPool[index];
+        }
+
+        // Renders allied low-ammo icons cleanly above unit icons on BOTH the corner minimap and the maximized 2D map.
+        private void SyncResupplyMapIcons(DynamicMap dm, Transform parent, WsoResupply resupply, bool ru)
+        {
+            var needList = resupply.UnitsNeedingSupply;
+            if (needList == null || needList.Count == 0)
+            {
+                HideAllResupplyMap();
                 return;
             }
 
+            bool maxMap = DynamicMap.mapMaximized;
+            float yOffset = maxMap ? 12f : 9f;
+            float iconPx = maxMap ? 13f : 11f;
+            float dedupSq = maxMap ? (22f * 22f) : (14f * 14f);
             int used = 0;
-            for (int i = 0; i < _bubbles.Count; i++)
+
+            for (int i = 0; i < needList.Count && used < ResupplyMapPoolCap; i++)
             {
-                var b = _bubbles[i];
-                if (b.Unit == null || b.Unit.disabled) continue;
-                if (_ringsMode == AaRingsMode.SamOnly && !b.IsSam) continue;
-                if (!dm.TryGetIcon(b.Unit, out UnitMapIcon icon) || icon == null || !icon.gameObject.activeInHierarchy)
+                var info = needList[i];
+                if (info.Unit == null || info.Unit.disabled) continue;
+                if (!dm.TryGetIcon(info.Unit, out UnitMapIcon unitIcon) || unitIcon == null || !unitIcon.gameObject.activeInHierarchy)
                     continue;
 
-                Image img = GetOrCreateRing(used, parent);
-                if (img == null) continue;
+                Vector3 targetPos = unitIcon.transform.position + new Vector3(0f, yOffset, 0f);
+                bool crowded = false;
+                for (int k = 0; k < used; k++)
+                {
+                    if ((_resupplyMapPool[k].Rt.position - targetPos).sqrMagnitude < dedupSq)
+                    {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) continue;
 
-                if (!img.gameObject.activeSelf) img.gameObject.SetActive(true);
-                RectTransform rt = img.rectTransform;
+                var slot = GetOrCreateResupplyMapSlot(used, parent);
+                if (slot.Root == null) continue;
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+                slot.Root.transform.SetAsLastSibling();
+                slot.Rt.position = targetPos;
+                slot.Icon.rectTransform.sizeDelta = new Vector2(iconPx, iconPx);
 
-                Vector3 targetPos = icon.transform.position;
-                if ((rt.position - targetPos).sqrMagnitude > 2.0f)
-                    rt.position = targetPos;
-
-                // Convert meters to DynamicMap local units (only dirty RectTransform when size actually changed!)
-                float diam = b.RangeMeters * m2px * 2f;
-                if (Mathf.Abs(rt.sizeDelta.x - diam) > 1.0f)
-                    rt.sizeDelta = new Vector2(diam, diam);
-
-                Color targetCol = b.IsSam ? SamRingCol : AaRingCol;
-                if (img.color != targetCol)
-                    img.color = targetCol;
+                if (maxMap)
+                {
+                    slot.Icon.rectTransform.anchoredPosition = new Vector2(-10f, 0f);
+                    slot.Label.rectTransform.anchoredPosition = new Vector2(-2f, 0f);
+                    if (!slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(true);
+                    string txt = info.AmmoPercent < 0f
+                        ? (ru ? "\u0411\u041A" : "AMMO")
+                        : MapPctStrings[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
+                    if (slot.LastText != txt)
+                    {
+                        slot.Label.text = txt;
+                        slot.LastText = txt;
+                        _resupplyMapPool[used] = slot;
+                    }
+                }
+                else
+                {
+                    slot.Icon.rectTransform.anchoredPosition = Vector2.zero;
+                    if (slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(false);
+                }
 
                 used++;
             }
 
-            for (int i = used; i < _ringPool.Count; i++)
+            for (int i = used; i < _resupplyMapPool.Count; i++)
             {
-                if (_ringPool[i] != null && _ringPool[i].gameObject.activeSelf)
-                    _ringPool[i].gameObject.SetActive(false);
+                if (_resupplyMapPool[i].Root != null && _resupplyMapPool[i].Root.activeSelf)
+                    _resupplyMapPool[i].Root.SetActive(false);
             }
-
-            if (_ringsMode == AaRingsMode.AllWithHeat) SyncHeatZones(parent, m2px);
-            else HideAllHeat();
-
-            SyncZoneRing(parent, m2px);
         }
 
         // Priority zone on the map plane: a dedicated amber ring at the zone centre with the real
@@ -253,6 +417,9 @@ namespace SALVO
             for (int i = 0; i < _heatPool.Count; i++)
                 if (_heatPool[i] != null) { try { UnityEngine.Object.Destroy(_heatPool[i].gameObject); } catch { } }
             _heatPool.Clear();
+            for (int i = 0; i < _resupplyMapPool.Count; i++)
+                if (_resupplyMapPool[i].Root != null) { try { UnityEngine.Object.Destroy(_resupplyMapPool[i].Root); } catch { } }
+            _resupplyMapPool.Clear();
             if (_zoneRingImg != null)
             {
                 try { UnityEngine.Object.Destroy(_zoneRingImg.gameObject); } catch { }

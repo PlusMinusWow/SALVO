@@ -12,7 +12,7 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.3";
+        public const string PluginVersion = "1.0.4";
 
         internal static new ManualLogSource Logger;
 
@@ -646,14 +646,14 @@ namespace SALVO
                     _flightRecorder?.Sample(isMpClient ? null : _local, _fireControl, _defense, _energyEw, _armed);
                     _energyEw?.Update(_local, _defense, _learner, !isMpClient && _autoLaserPd.Value, !isMpClient && _autoJamPod.Value, _laserPriority.Value, _laserOffensiveBurn.Value, _jamPodScope.Value);
                     _resupply?.Update(_local, _showResupply.Value, _resupplyThreshold.Value);
-                    _mapOverlay?.Update(_local, _showMapAaRings.Value, _aaRingsMode.Value);
+                    _mapOverlay?.Update(_local, _showMapAaRings.Value, _aaRingsMode.Value, _resupply, _showResupply.Value, _language.Value == Language.Russian);
                     PushZoneToMapOverlay();
                     _advisor?.Update(_local, _resupply);
                     _fireControl?.RefreshEngagementsOverlay(_local);
                 }
                 else if (DynamicMap.mapMaximized)
                 {
-                    _mapOverlay?.Update(_local, _showMapAaRings.Value, _aaRingsMode.Value);
+                    _mapOverlay?.Update(_local, _showMapAaRings.Value, _aaRingsMode.Value, _resupply, _showResupply.Value, _language.Value == Language.Russian);
                     PushZoneToMapOverlay();
                 }
             }

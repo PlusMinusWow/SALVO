@@ -214,6 +214,18 @@ namespace SALVO
         private const int SpotDotPoolSize = 24;
         private readonly Image[] _spotDots = new Image[SpotDotPoolSize];
 
+        // Compact above-unit allied resupply badges (no target-selection bracket around allies).
+        private struct ResupplyTagSlot
+        {
+            public GameObject Root;
+            public RectTransform Rt;
+            public Image Icon;
+            public TextMeshProUGUI Label;
+            public string LastText;
+        }
+        private const int ResupplyTagPoolSize = 12;
+        private readonly ResupplyTagSlot[] _resupplyTags = new ResupplyTagSlot[ResupplyTagPoolSize];
+
         // Planned-Target Pre-Intent Diamond Marker
         private GameObject _plannedRoot;
         private RectTransform _plannedRt;

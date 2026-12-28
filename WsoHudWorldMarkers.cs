@@ -285,6 +285,47 @@ namespace SALVO
                 _spotDots[i] = dot;
             }
 
+            // Compact above-unit resupply tags (icon + short ammo label above the ally, no selection bracket).
+            Sprite resupplySp = WsoProceduralSprites.CatLogistics;
+            for (int i = 0; i < ResupplyTagPoolSize; i++)
+            {
+                var rgo = new GameObject("ResupplyTag_" + i, typeof(RectTransform));
+                rgo.transform.SetParent(_worldOverlayRoot.transform, false);
+                var rrt = rgo.GetComponent<RectTransform>();
+                rrt.anchorMin = new Vector2(0.5f, 0.5f);
+                rrt.anchorMax = new Vector2(0.5f, 0.5f);
+                rrt.pivot = new Vector2(0.5f, 0.5f);
+                rrt.sizeDelta = new Vector2(68f, 14f);
+
+                var rIcon = WsoTheme.CreateImage(rgo.transform, "Ico", resupplySp, WsoTheme.WorldBlue, false);
+                rIcon.raycastTarget = false;
+                rIcon.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                rIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                rIcon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                rIcon.rectTransform.anchoredPosition = new Vector2(-20f, 0f);
+                rIcon.rectTransform.sizeDelta = new Vector2(12f, 12f);
+
+                var rLbl = TrackText(WsoTheme.CreateText(rgo.transform, "Lbl", "", 9.5f, WsoTheme.WorldBlue, TextAlignmentOptions.MidlineLeft, _font));
+                rLbl.textWrappingMode = TextWrappingModes.NoWrap;
+                rLbl.fontStyle = FontStyles.Bold;
+                rLbl.raycastTarget = false;
+                rLbl.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                rLbl.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                rLbl.rectTransform.pivot = new Vector2(0f, 0.5f);
+                rLbl.rectTransform.anchoredPosition = new Vector2(-11f, 0f);
+                rLbl.rectTransform.sizeDelta = new Vector2(54f, 14f);
+
+                rgo.SetActive(false);
+                _resupplyTags[i] = new ResupplyTagSlot
+                {
+                    Root = rgo,
+                    Rt = rrt,
+                    Icon = rIcon,
+                    Label = rLbl,
+                    LastText = null
+                };
+            }
+
             // Single pooled "+N" overflow cluster counter (zero-GC, shown only when >= 2 markers overflow a dense sector).
             _clusterCountLabel = TrackText(WsoTheme.CreateText(_worldOverlayRoot.transform, "ClusterOverflow", "", 11f, WsoTheme.WorldAmber, TextAlignmentOptions.Center, _font));
             _clusterCountLabel.textWrappingMode = TextWrappingModes.NoWrap;
@@ -306,6 +347,16 @@ namespace SALVO
             {
                 var dot = _spotDots[i];
                 if (dot != null && dot.gameObject.activeSelf) dot.gameObject.SetActive(false);
+            }
+            HideResupplyTags();
+        }
+
+        private void HideResupplyTags()
+        {
+            for (int i = 0; i < ResupplyTagPoolSize; i++)
+            {
+                var rt = _resupplyTags[i].Root;
+                if (rt != null && rt.activeSelf) rt.SetActive(false);
             }
         }
 
@@ -436,27 +487,64 @@ namespace SALVO
                 }
             }
 
-            // 4b. Allied Resupply Markers (Tier 3 — suppressed during active threats/incoming; capped to 2 when busy, 4 when quiet).
+            // 4b. Allied Resupply Tags (compact icon + ammo label cleanly above the ally — NO target selection bracket).
             bool combatSuppressResupply = incomingCount > 0 || (def != null && def.UnderAttack);
+            int resupplyUsed = 0;
             if (!combatSuppressResupply && showResupply && resupply != null && resupply.UnitsNeedingSupply != null)
             {
                 var needList = resupply.UnitsNeedingSupply;
-                int maxResupply = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, _reqCount >= 8 ? 2 : 4);
-                int drawn = 0;
-                for (int i = 0; i < needList.Count && drawn < maxResupply; i++)
+                int maxResupply = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, ResupplyTagPoolSize);
+                for (int i = 0; i < needList.Count && resupplyUsed < maxResupply; i++)
                 {
                     var info = needList[i];
                     if (info.Unit == null || info.Unit.disabled) continue;
                     if (!TryProjectToCanvas(cam, info.Unit.transform.position, sw, sh, out Vector2 rPt)) continue;
+
+                    Vector2 tagPt = rPt + new Vector2(0f, 24f);
+                    bool crowded = false;
+                    for (int r = 0; r < _reqCount; r++)
+                    {
+                        if ((_markerReqs[r].Pt - tagPt).sqrMagnitude < 22f * 22f)
+                        {
+                            crowded = true;
+                            break;
+                        }
+                    }
+                    if (!crowded)
+                    {
+                        for (int k = 0; k < resupplyUsed; k++)
+                        {
+                            if ((_resupplyTags[k].Rt.anchoredPosition - tagPt).sqrMagnitude < 28f * 28f)
+                            {
+                                crowded = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (crowded) continue;
+
                     string rLabel;
                     if (info.AmmoPercent < 0f)
                         rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[101];
                     else
                         rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
-                    AddMarkerReq(rPt, info.Unit.persistentID, WsoTheme.WorldBlue,
-                        WsoProceduralSprites.CatLogistics, rLabel, true, false, 0, -1, false, null, null, 3);
-                    drawn++;
+
+                    ref var slot = ref _resupplyTags[resupplyUsed];
+                    if (slot.Root == null) continue;
+                    if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+                    slot.Rt.anchoredPosition = tagPt;
+                    if (slot.LastText != rLabel)
+                    {
+                        slot.Label.text = rLabel;
+                        slot.LastText = rLabel;
+                    }
+                    resupplyUsed++;
                 }
+            }
+            for (int i = resupplyUsed; i < ResupplyTagPoolSize; i++)
+            {
+                var rt = _resupplyTags[i].Root;
+                if (rt != null && rt.activeSelf) rt.SetActive(false);
             }
 
             // Observed-only mini-dots (Tier 4 — spatial dedup 18px dot-to-dot, 24px dot-to-bracket; capped to 8 under heavy threat).
