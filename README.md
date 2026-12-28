@@ -47,12 +47,12 @@ Everything below is drawn natively inside Nuclear Option (single `SALVO.dll`, no
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_3d_hud.jpg" alt="Native 3D cockpit HUD integration" width="100%" /><br />
+      <img src="docs/media/crop_3d_hud_hl.jpg" alt="Native 3D cockpit HUD integration" width="100%" /><br />
       <b>Native 3D Visor HUD</b><br />
       <sub>SALVO+ clones the game's own collimated HUD text right above Airspeed, Climbrate, and Throttle. No floating boxes blocking the glass, works in both 1st-person and 3rd-person view.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_world_markers.jpg" alt="3D world markers and planned target brackets" width="100%" /><br />
+      <img src="docs/media/crop_world_markers_hl.jpg" alt="3D world markers and planned target brackets" width="100%" /><br />
       <b>3D World Markers &amp; Target Intent</b><br />
       <sub>Live brackets show active locks and salvo sizes (<code>AGM48 x3</code>), blue diamonds mark the next planned target (<code>! LR SAM</code>), and dense clusters auto-collapse so the screen stays readable.</sub>
     </td>
@@ -64,14 +64,14 @@ Everything below is drawn natively inside Nuclear Option (single `SALVO.dll`, no
       <sub>Sits cleanly right of the minimap with native unit icons and white silhouettes of the exact weapon used. Tracks missile intercepts, allied assists, rare bot upsets, and collapsed nuke/airbase events.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_streak.jpg" alt="Combat streak rank counter under CAPACITOR" width="100%" /><br />
+      <img src="docs/media/crop_streak_hl.jpg" alt="Combat streak rank counter under CAPACITOR" width="100%" /><br />
       <b>Combat Streak Counter</b><br />
       <sub>Optional <code>D..SSS</code> rank and decay bar docked right under <code>CAPACITOR</code>. Rewards chaining kills cleanly and can be toggled off anytime in Settings.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_minimap_rings.jpg" alt="Minimap AA range rings and hot zones" width="100%" /><br />
+      <img src="docs/media/crop_minimap_rings_hl.jpg" alt="Minimap AA range rings and hot zones" width="100%" /><br />
       <b>Minimap &amp; 2D Map Overlays</b><br />
       <sub>Draws observed SAM/AA engagement rings, combat heat zones, priority target zones, and allied low-ammo resupply icons on both the corner minimap and the full 2D map.</sub>
     </td>

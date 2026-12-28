@@ -34,12 +34,12 @@
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_3d_hud.jpg" alt="Нативный 3D HUD в кабине" width="100%" /><br />
+      <img src="docs/media/crop_3d_hud_hl.jpg" alt="Нативный 3D HUD в кабине" width="100%" /><br />
       <b>Нативный 3D-HUD на стекле</b><br />
       <sub>SALVO+ клонирует родной шрифт коллиматора прямо над скоростью, вертикальной скоростью и тягой. Никаких лишних плашек на пол-экрана, работает и от первого, и от третьего лица.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_world_markers.jpg" alt="3D-метки целей в мире" width="100%" /><br />
+      <img src="docs/media/crop_world_markers_hl.jpg" alt="3D-метки целей в мире" width="100%" /><br />
       <b>3D-метки и планы атаки в мире</b><br />
       <sub>Оранжевые рамки показывают активные захваты и залп (<code>AGM48 x3</code>), синий ромб подсвечивает следующую цель (<code>! LR SAM</code>), а плотные скопления сами схлопываются, чтобы не мешать обзору.</sub>
     </td>
@@ -51,14 +51,14 @@
       <sub>Аккуратно стоит справа от мини-карты: родные иконки техники и чистые белые силуэты конкретного оружия. Показывает перехваты ракет, ассисты союзников, редкие фраги ботов и сводку по ядерным ударам.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_streak.jpg" alt="Счётчик серии убийств под CAPACITOR" width="100%" /><br />
+      <img src="docs/media/crop_streak_hl.jpg" alt="Счётчик серии убийств под CAPACITOR" width="100%" /><br />
       <b>Счётчик серии (Combat Streak)</b><br />
       <sub>Опциональный ранг <code>D..SSS</code> со шкалой таймера прямо под <code>CAPACITOR</code>. Не мешает бою и отключается в один клик в настройках.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_minimap_rings.jpg" alt="Мини-карта с кольцами ПВО и горячими зонами" width="100%" /><br />
+      <img src="docs/media/crop_minimap_rings_hl.jpg" alt="Мини-карта с кольцами ПВО и горячими зонами" width="100%" /><br />
       <b>Мини-карта и большая карта</b><br />
       <sub>Показывает радиусы обнаруженного ПВО/ЗРК, горячие зоны боя, зону приоритета и иконки союзников без БК сразу на мини-карте и на большой карте.</sub>
     </td>
