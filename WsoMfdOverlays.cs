@@ -162,10 +162,19 @@ namespace SALVO
         private TMP_Text _legendTitle;
         private TMP_Text _legendCloseTxt;
         private Image _legendCloseBd;
+        private TMP_Text _legendPageBtnTxt;
+        private Image _legendPageBtnBd;
+        private int _legendPage; // 0 = HUD Status Icons, 1 = 8-Slot Target Square
+        private GameObject _legendPage0Root;
+        private GameObject _legendPage1Root;
         private readonly Image[] _legendRowBds = new Image[10];
         private readonly Image[] _legendIcons = new Image[10];
         private readonly TMP_Text[] _legendTitles = new TMP_Text[10];
         private readonly TMP_Text[] _legendDescs = new TMP_Text[10];
+        private readonly TMP_Text[] _slotLegendTitles = new TMP_Text[8];
+        private readonly TMP_Text[] _slotLegendDescs = new TMP_Text[8];
+        private readonly TMP_Text[] _slotDiagramTags = new TMP_Text[8];
+        private TMP_Text _slotCodesNote;
 
         // Interactive Spotlight Tutorial
         private GameObject _tourRoot;
@@ -1101,7 +1110,22 @@ namespace SALVO
             crt.sizeDelta = new Vector2(660f, 456f);
 
             _legendTitle = MakeText(card.transform, "Title", "", 15f, WsoTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            WsoTheme.SetRect(_legendTitle.rectTransform, 22f, 16f, 616f, 26f);
+            WsoTheme.SetRect(_legendTitle.rectTransform, 22f, 16f, 380f, 26f);
+
+            var pageBtn = MakeCard(card.transform, "PageToggleBtn", WsoTheme.GunmetalElev, WsoTheme.Phosphor, out _, out _legendPageBtnBd);
+            WsoTheme.SetRect(pageBtn.GetComponent<RectTransform>(), 424f, 12f, 214f, 32f);
+            _legendPageBtnTxt = MakeText(pageBtn.transform, "Txt", "", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            Stretch(_legendPageBtnTxt.rectTransform);
+            AddClick(pageBtn, () =>
+            {
+                _legendPage = 1 - _legendPage;
+                RefreshLegendModal();
+                _audio?.PlayClickSoft();
+            });
+
+            _legendPage0Root = new GameObject("Page0_Icons", typeof(RectTransform));
+            _legendPage0Root.transform.SetParent(card.transform, false);
+            Stretch(_legendPage0Root.GetComponent<RectTransform>());
 
             const float StartX = 22f;
             const float StartY = 56f;
@@ -1117,7 +1141,7 @@ namespace SALVO
                 float rx = StartX + col * (ColW + GapX);
                 float ry = StartY + row * (RowH + GapY);
 
-                var rowCard = MakeCard(card.transform, "LegendRow_" + i, WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _, out _legendRowBds[i]);
+                var rowCard = MakeCard(_legendPage0Root.transform, "LegendRow_" + i, WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _, out _legendRowBds[i]);
                 WsoTheme.SetRect(rowCard.GetComponent<RectTransform>(), rx, ry, ColW, RowH);
 
                 var icon = WsoTheme.CreateImage(rowCard.transform, "Icon", WsoProceduralSprites.Solid, Color.white);
@@ -1137,6 +1161,69 @@ namespace SALVO
                 WsoTheme.SetRect(dsc.rectTransform, 50f, 29f, ColW - 60f, 20f);
                 _legendDescs[i] = dsc;
             }
+
+            // Page 1: 8-Slot Target Square Visual Diagram + 8 slot explanations
+            _legendPage1Root = new GameObject("Page1_8Slot", typeof(RectTransform));
+            _legendPage1Root.transform.SetParent(card.transform, false);
+            Stretch(_legendPage1Root.GetComponent<RectTransform>());
+
+            var diagCard = MakeCard(_legendPage1Root.transform, "SquareDiagram", WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _, out _);
+            WsoTheme.SetRect(diagCard.GetComponent<RectTransform>(), 22f, 56f, 224f, 250f);
+
+            var sqBox = MakeCard(diagCard.transform, "TargetSquare", new Color(0.06f, 0.11f, 0.16f, 0.7f), WsoTheme.WorldBlue, out _, out _);
+            WsoTheme.SetRect(sqBox.GetComponent<RectTransform>(), 82f, 95f, 60f, 60f);
+            var sqCenter = MakeText(sqBox.transform, "Tgt", "TGT", 11f, WsoTheme.TextMuted, TextAlignmentOptions.Center, FontStyles.Bold);
+            Stretch(sqCenter.rectTransform);
+
+            // 8 numbered corner/side labels around the preview square
+            Vector2[] diagPos =
+            {
+                new Vector2( 16f,  58f), // 0: TL
+                new Vector2( 76f,  34f), // 1: T
+                new Vector2(146f,  58f), // 2: TR
+                new Vector2(  8f, 114f), // 3: L
+                new Vector2(150f, 114f), // 4: R
+                new Vector2( 16f, 174f), // 5: BL
+                new Vector2( 76f, 198f), // 6: B
+                new Vector2(146f, 174f)  // 7: BR
+            };
+            Color[] slotCols =
+            {
+                WsoTheme.WorldBlue, WsoTheme.WorldAmber, WsoTheme.WorldAmber, WsoTheme.WorldViolet,
+                WsoTheme.WorldBlue, WsoTheme.TextSub, WsoTheme.TextSub, WsoTheme.WorldPhosphor
+            };
+            for (int si = 0; si < 8; si++)
+            {
+                var dt = MakeText(diagCard.transform, "DiagTag_" + si, "", 10.5f, slotCols[si], TextAlignmentOptions.Center, FontStyles.Bold);
+                WsoTheme.SetRect(dt.rectTransform, diagPos[si].x, diagPos[si].y, 70f, 20f);
+                _slotDiagramTags[si] = dt;
+            }
+
+            // Right side: 8 compact explanation rows (2 columns x 4 rows)
+            for (int si = 0; si < 8; si++)
+            {
+                int col = si / 4;
+                int row = si % 4;
+                float rx = 258f + col * 194f;
+                float ry = 56f + row * 64f;
+                var sc = MakeCard(_legendPage1Root.transform, "SlotExplain_" + si, WsoTheme.GunmetalCard, new Color(slotCols[si].r, slotCols[si].g, slotCols[si].b, 0.35f), out _, out _);
+                WsoTheme.SetRect(sc.GetComponent<RectTransform>(), rx, ry, 186f, 58f);
+
+                var st = MakeText(sc.transform, "T", "", 11.5f, slotCols[si], TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+                WsoTheme.SetRect(st.rectTransform, 10f, 6f, 166f, 18f);
+                _slotLegendTitles[si] = st;
+
+                var sd = MakeText(sc.transform, "D", "", 11f, WsoTheme.TextSub, TextAlignmentOptions.TopLeft, FontStyles.Normal);
+                sd.textWrappingMode = TextWrappingModes.Normal;
+                WsoTheme.SetRect(sd.rectTransform, 10f, 25f, 166f, 30f);
+                _slotLegendDescs[si] = sd;
+            }
+
+            _slotCodesNote = MakeText(_legendPage1Root.transform, "HoldCodesNote", "", 11.5f, WsoTheme.TextSub, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            _slotCodesNote.textWrappingMode = TextWrappingModes.Normal;
+            WsoTheme.SetRect(_slotCodesNote.rectTransform, 22f, 316f, 616f, 68f);
+
+            _legendPage1Root.SetActive(false);
 
             var closeBtn = MakeCard(card.transform, "CloseBtn", WsoTheme.GunmetalElev, WsoTheme.FrameMuted, out _, out _legendCloseBd);
             WsoTheme.SetRect(closeBtn.GetComponent<RectTransform>(), (660f - 180f) * 0.5f, 396f, 180f, 40f);
@@ -1166,15 +1253,100 @@ namespace SALVO
         private void RefreshLegendModal()
         {
             bool ru = IsRu != null && IsRu();
+            bool plain = WsoTheme.PlainLabels;
             HudAccentPreset ap = GetAccent != null ? GetAccent() : HudAccentPreset.Phosphor;
             Color acc = WsoTheme.GetAccentPrimary(ap);
             if (_legendBorder != null) _legendBorder.color = acc;
             if (_legendCloseBd != null) _legendCloseBd.color = new Color(acc.r, acc.g, acc.b, 0.55f);
+            if (_legendPageBtnBd != null) _legendPageBtnBd.color = new Color(acc.r, acc.g, acc.b, 0.70f);
+
+            if (_legendPage0Root != null) _legendPage0Root.SetActive(_legendPage == 0);
+            if (_legendPage1Root != null) _legendPage1Root.SetActive(_legendPage == 1);
 
             if (_legendTitle != null)
-                _legendTitle.text = ru ? "ЛЕГЕНДА ИКОНОК HUD" : "HUD ICON LEGEND";
+            {
+                _legendTitle.text = _legendPage == 0
+                    ? (ru ? "ЛЕГЕНДА ИКОНОК HUD (1/2)" : "HUD ICON LEGEND (1/2)")
+                    : (ru ? "8 МЕТОК ВОКРУГ ЦЕЛИ (2/2)" : "8-SLOT TARGET SQUARE (2/2)");
+            }
+            if (_legendPageBtnTxt != null)
+            {
+                _legendPageBtnTxt.text = _legendPage == 0
+                    ? (ru ? "8 МЕТОК ЦЕЛИ  >" : "8-SLOT MARKERS  >")
+                    : (ru ? "<  ИКОНКИ HUD" : "<  HUD ICONS");
+            }
             if (_legendCloseTxt != null)
                 _legendCloseTxt.text = ru ? "ЗАКРЫТЬ" : "CLOSE";
+
+            if (_legendPage == 1)
+            {
+                string[] diag = ru
+                    ? new[] { "1. ВИЖУ", "2. ПРИЧИНА", "3. ЗАЛП", "4. РЭБ", "5. ОРУЖИЕ", "6. РЕЖИМ", "7. ДИСТ.", "8. ГОТОВ" }
+                    : new[] { "1. SEEN", "2. HOLD", "3. SALVO", "4. EW", "5. WEAPON", "6. MODE", "7. DIST", "8. READY" };
+                string[] sTitles = ru
+                    ? new[] { "1. ЛВ · СТАТУС", "2. ВЕРХ · ПРИЧИНА", "3. ПВ · ЗАЛП / ПРО", "4. ЛЕВО · РЭБ / ЛАЗЕР", "5. ПРАВО · ОРУЖИЕ", "6. ЛН · РЕЖИМ", "7. НИЗ · ДИСТАНЦИЯ", "8. ПН · ГОТОВНОСТЬ" }
+                    : new[] { "1. TL · STATUS", "2. TOP · HOLD / WHY", "3. TR · SALVO / PD", "4. LEFT · EW / LASER", "5. RIGHT · WEAPON", "6. BL · MODE", "7. BOTTOM · DIST", "8. BR · READY / PK" };
+                string[] sDescs = ru
+                    ? (plain
+                        ? new[]
+                        {
+                            "ВИЖУ / ПЕРЕХ / ГОТОВ — видит ли помощник цель",
+                            "Почему ждёт: ДАЛЕКО, УГОЛ, СКАЛА, ДОКТР.",
+                            "Сколько ракет уже летит или перехват лазером",
+                            "Ставит помехи РЭБ или держит лазер на цели",
+                            "Чем собирается стрелять (ракета / бомба / пушка)",
+                            "Особый режим (ИК-задержка или экономия пушки)",
+                            "Дистанция до цели в км или время подлёта",
+                            "ПУСК / % попадания — цель готова к огню"
+                        }
+                        : new[]
+                        {
+                            "SEEN / NEXT / RDY — захват и статус WSO",
+                            "Гейт: ДАЛЕКО, УГОЛ, СКАЛА, КД, ДОКТР., БРОНЯ",
+                            "Летящий залп (x2) или перехват ПРО (PD)",
+                            "Активный канал РЭБ (JAM) или ЛЦУ (LSR)",
+                            "Выбранный подвес (AAM, AGM, GUN, CCIP)",
+                            "Режим пуска (IR, BVR, ECO)",
+                            "Дальность (12.4k) или TTI подлёта ракеты",
+                            "Шанс поражения Pk% или готовность к пуску"
+                        })
+                    : (plain
+                        ? new[]
+                        {
+                            "SEEN / NEXT / RDY — whether WSO tracks this target",
+                            "Why holding: FAR, TURN, ROCK, DOCT, NO AMMO",
+                            "Missiles already inbound or laser intercept",
+                            "Jamming radar or laser-guiding onto target",
+                            "Weapon picked for this target (missile / gun)",
+                            "Special mode (IR delay or gun-save mode)",
+                            "Distance in km or missile impact timer",
+                            "GO / hit chance — target ready to fire"
+                        }
+                        : new[]
+                        {
+                            "SEEN / NEXT / RDY — WSO track & switch state",
+                            "Gate: FAR, TURN, ROCK, RELD, DOCT, ARMOR",
+                            "Inbound salvo count (x2) or Laser PD",
+                            "Active ECM jam link (JAM) or Laser (LSR)",
+                            "Assigned store (AAM, AGM, GUN, CCIP)",
+                            "Launch mode tag (IR, BVR, ECO)",
+                            "Range (12.4k) or incoming missile TTI",
+                            "Ready state (GO) or estimated Pk%"
+                        });
+                for (int si = 0; si < 8; si++)
+                {
+                    if (_slotDiagramTags[si] != null) _slotDiagramTags[si].text = diag[si];
+                    if (_slotLegendTitles[si] != null) _slotLegendTitles[si].text = sTitles[si];
+                    if (_slotLegendDescs[si] != null) _slotLegendDescs[si].text = sDescs[si];
+                }
+                if (_slotCodesNote != null)
+                {
+                    _slotCodesNote.text = ru
+                        ? "Коды ожидания (слот 2): ДАЛЕКО = вне дальности · УГОЛ = доверни нос · СКАЛА = рельеф перекрывает траекторию (вкл. планирующие бомбы) · ДОКТР. = запрещено доктриной · НЕТ БК = пустой подвес · БРОНЯ = оружие не пробьёт. Показываются только активные сейчас метки."
+                        : "Hold codes (slot 2): FAR = out of range · TURN = align nose · ROCK = terrain/cliff blocks trajectory (incl. glide bombs) · DOCT = blocked by doctrine · NO AMMO = empty store · ARMOR = insufficient penetration. Only active cues are shown at once.";
+                }
+                return;
+            }
 
             Sprite[] sprites =
             {

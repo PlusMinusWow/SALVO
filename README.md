@@ -7,7 +7,7 @@
 **A back-seat Weapon Systems Officer (WSO) for Nuclear Option.**
 You fly the aircraft. SALVO+ handles weapon salvos, flares, ECM jamming, laser point-defense, and tactical HUD markers.
 
-[![Version 1.0.6](https://img.shields.io/badge/Version-1.0.6-16a34a?style=flat-square)](#install)
+[![Version 1.0.7](https://img.shields.io/badge/Version-1.0.7-16a34a?style=flat-square)](#install)
 [![Nuclear Option 0.35.4+](https://img.shields.io/badge/Nuclear%20Option-0.35.4%2B-0284c7?style=flat-square)](#install)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-64748b?style=flat-square)](#install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
@@ -36,7 +36,7 @@ You fly the aircraft. SALVO+ handles weapon salvos, flares, ECM jamming, laser p
   <sub>First-person cockpit view: collimated 3D HUD readouts and live 3D target markers in combat.</sub>
 </div>
 
-> **Early public build.** `v1.0.6` is actively updated as players try it out. A full gameplay video walkthrough is planned next. If you hit a bug or have an idea, open an issue in [GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues).
+> **Early public build.** `v1.0.7` is actively updated as players try it out. A full gameplay video walkthrough is planned next. If you hit a bug or have an idea, open an issue in [GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues).
 
 ---
 

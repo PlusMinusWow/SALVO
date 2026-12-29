@@ -338,6 +338,67 @@ namespace SALVO
             clRt.sizeDelta = new Vector2(46f, 16f);
             _clusterCountLabel.gameObject.SetActive(false);
 
+            // 8-Slot Nose-Focus Target Square (shows distant enemy visibility, switching, weapon, distance & hold reason).
+            _noseFocusRoot = new GameObject("NoseFocus8Slot", typeof(RectTransform));
+            _noseFocusRoot.transform.SetParent(_worldOverlayRoot.transform, false);
+            _noseFocusRt = _noseFocusRoot.GetComponent<RectTransform>();
+            _noseFocusRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _noseFocusRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _noseFocusRt.pivot = new Vector2(0.5f, 0.5f);
+            _noseFocusRt.sizeDelta = new Vector2(42f, 42f);
+            _noseFocusCorners = CreateFourCornerBracket(_noseFocusRoot.transform, cornerSp, 10f, 17f, WsoTheme.WorldBlue);
+
+            Vector2[] slotPos =
+            {
+                new Vector2(-24f,  21f), // 0: TL (Status)
+                new Vector2(  0f,  30f), // 1: T  (Hold reason / intent)
+                new Vector2( 24f,  21f), // 2: TR (Salvo / PD)
+                new Vector2(-30f,   0f), // 3: L  (EW / Laser)
+                new Vector2( 30f,   0f), // 4: R  (Weapon)
+                new Vector2(-24f, -21f), // 5: BL (Mode / Gate)
+                new Vector2(  0f, -30f), // 6: B  (Distance)
+                new Vector2( 24f, -21f)  // 7: BR (Ready / Wait)
+            };
+            TextAlignmentOptions[] slotAlign =
+            {
+                TextAlignmentOptions.MidlineRight,
+                TextAlignmentOptions.Center,
+                TextAlignmentOptions.MidlineLeft,
+                TextAlignmentOptions.MidlineRight,
+                TextAlignmentOptions.MidlineLeft,
+                TextAlignmentOptions.MidlineRight,
+                TextAlignmentOptions.Center,
+                TextAlignmentOptions.MidlineLeft
+            };
+            Vector2[] slotPivot =
+            {
+                new Vector2(1f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, 0.5f),
+                new Vector2(1f, 0.5f),
+                new Vector2(0f, 0.5f),
+                new Vector2(1f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, 0.5f)
+            };
+            for (int si = 0; si < 8; si++)
+            {
+                var st = TrackText(WsoTheme.CreateText(_noseFocusRoot.transform, "Slot_" + si, "", 9.5f, WsoTheme.WorldBlue, slotAlign[si], _font));
+                st.textWrappingMode = TextWrappingModes.NoWrap;
+                st.fontStyle = FontStyles.Bold;
+                st.raycastTarget = false;
+                var srt = st.rectTransform;
+                srt.anchorMin = new Vector2(0.5f, 0.5f);
+                srt.anchorMax = new Vector2(0.5f, 0.5f);
+                srt.pivot = slotPivot[si];
+                srt.anchoredPosition = slotPos[si];
+                srt.sizeDelta = new Vector2(72f, 14f);
+                st.gameObject.SetActive(false);
+                _noseFocusSlots[si] = st;
+                _noseFocusLastText[si] = null;
+            }
+            _noseFocusRoot.SetActive(false);
+
             _worldOverlayRoot.SetActive(false);
         }
 
@@ -358,6 +419,120 @@ namespace SALVO
                 var rt = _resupplyTags[i].Root;
                 if (rt != null && rt.activeSelf) rt.SetActive(false);
             }
+            if (_noseFocusRoot != null && _noseFocusRoot.activeSelf)
+                _noseFocusRoot.SetActive(false);
+        }
+
+        private static string FormatHoldReasonTag(WsoFireControl.TargetHoldReason reason, bool ru)
+        {
+            switch (reason)
+            {
+                case WsoFireControl.TargetHoldReason.Range:    return ru ? "ДАЛЕКО" : "FAR";
+                case WsoFireControl.TargetHoldReason.Angle:    return ru ? "УГОЛ" : "TURN";
+                case WsoFireControl.TargetHoldReason.Terrain:  return ru ? "СКАЛА" : "ROCK";
+                case WsoFireControl.TargetHoldReason.Reload:   return ru ? "КД" : "RELD";
+                case WsoFireControl.TargetHoldReason.Doctrine: return ru ? "ДОКТР." : "DOCT";
+                case WsoFireControl.TargetHoldReason.NoAmmo:   return ru ? "НЕТ БК" : "NO AMMO";
+                case WsoFireControl.TargetHoldReason.Salvo:    return ru ? "ЗАЛП" : "SALVO";
+                case WsoFireControl.TargetHoldReason.Laser:    return ru ? "ЛАЗЕР" : "LASER";
+                case WsoFireControl.TargetHoldReason.Armor:    return ru ? "БРОНЯ" : "ARMOR";
+                default: return "";
+            }
+        }
+
+        private void SetNoseSlot(int idx, string text, Color col)
+        {
+            var tmp = _noseFocusSlots[idx];
+            if (tmp == null) return;
+            if (string.IsNullOrEmpty(text))
+            {
+                if (tmp.gameObject.activeSelf) tmp.gameObject.SetActive(false);
+                return;
+            }
+            if (!tmp.gameObject.activeSelf) tmp.gameObject.SetActive(true);
+            if (_noseFocusLastText[idx] != text)
+            {
+                tmp.text = text;
+                _noseFocusLastText[idx] = text;
+            }
+            if (tmp.color != col) tmp.color = col;
+        }
+
+        private void UpdateNoseFocusMarker(Camera cam, WsoFireControl fc, WsoEnergyEW ew, bool ru, int sw, int sh)
+        {
+            if (_noseFocusRoot == null || fc == null) return;
+            var nf = fc.NoseFocus;
+            if (nf.Target == null || nf.Target.disabled)
+            {
+                if (_noseFocusRoot.activeSelf) _noseFocusRoot.SetActive(false);
+                return;
+            }
+            // Skip if already rendered as an active engagement bracket or planned diamond.
+            PersistentID nfId = nf.Target.persistentID;
+            if (fc.PlannedIntent.Target == nf.Target)
+            {
+                if (_noseFocusRoot.activeSelf) _noseFocusRoot.SetActive(false);
+                return;
+            }
+            for (int r = 0; r < _reqCount; r++)
+            {
+                if (_markerReqs[r].TargetId == nfId)
+                {
+                    if (_noseFocusRoot.activeSelf) _noseFocusRoot.SetActive(false);
+                    return;
+                }
+            }
+            if (!TryProjectToCanvas(cam, nf.Target.transform.position, sw, sh, out Vector2 pt))
+            {
+                if (_noseFocusRoot.activeSelf) _noseFocusRoot.SetActive(false);
+                return;
+            }
+
+            if (!_noseFocusRoot.activeSelf) _noseFocusRoot.SetActive(true);
+            _noseFocusRt.anchoredPosition = pt;
+
+            Color mainCol = nf.ReadyToFire
+                ? WsoTheme.WorldPhosphor
+                : (nf.HoldReason == WsoFireControl.TargetHoldReason.Terrain || nf.HoldReason == WsoFireControl.TargetHoldReason.NoAmmo
+                    ? WsoTheme.WorldAmber
+                    : WsoTheme.WorldBlue);
+            Color bracketCol = new Color(mainCol.r, mainCol.g, mainCol.b, 0.78f);
+            if (_noseFocusLastColor != bracketCol)
+            {
+                _noseFocusLastColor = bracketCol;
+                if (_noseFocusCorners != null)
+                {
+                    for (int c = 0; c < _noseFocusCorners.Length; c++)
+                        if (_noseFocusCorners[c] != null) _noseFocusCorners[c].color = bracketCol;
+                }
+            }
+
+            // 8-slot layout: show only active cues (typically 3-4 compact tags).
+            string tlStatus = nf.ReadyToFire
+                ? (ru ? "ГОТОВ" : "RDY")
+                : (nf.Switching ? (ru ? "ПЕРЕХ" : "NEXT") : (ru ? "ВИЖУ" : "SEEN"));
+            string tReason = FormatHoldReasonTag(nf.HoldReason, ru);
+            bool isJammed = false;
+            if (ew != null && ew.ActiveJamLinks != null)
+            {
+                var links = ew.ActiveJamLinks;
+                for (int li = 0; li < links.Count; li++)
+                    if (links[li].Target == nf.Target) { isJammed = true; break; }
+            }
+            string lEw = isJammed ? "JAM" : "";
+            string rWpn = !string.IsNullOrEmpty(nf.WeaponCode) ? nf.WeaponCode : "";
+            int d10 = Mathf.Clamp(Mathf.RoundToInt(nf.DistKm * 10f), 0, 500);
+            string bDist = d10 < RangeKStrings.Length ? RangeKStrings[d10] : "";
+            string brState = nf.ReadyToFire ? (ru ? "ПУСК" : "GO") : "";
+
+            SetNoseSlot(0, tlStatus, mainCol);
+            SetNoseSlot(1, tReason, WsoTheme.WorldAmber);
+            SetNoseSlot(2, "", mainCol);
+            SetNoseSlot(3, lEw, WsoTheme.WorldViolet);
+            SetNoseSlot(4, rWpn, mainCol);
+            SetNoseSlot(5, "", mainCol);
+            SetNoseSlot(6, bDist, WsoTheme.TextSub);
+            SetNoseSlot(7, brState, WsoTheme.WorldPhosphor);
         }
 
         private void UpdateWorldOverlays(WsoFireControl fc, WsoDefense def, WsoEnergyEW ew, bool ru,
@@ -546,6 +721,9 @@ namespace SALVO
                 var rt = _resupplyTags[i].Root;
                 if (rt != null && rt.activeSelf) rt.SetActive(false);
             }
+
+            // 4c. 8-Slot Nose-Focus Target Square (distant/nose-aimed enemy readiness & hold reason).
+            UpdateNoseFocusMarker(cam, fc, ew, ru, sw, sh);
 
             // Observed-only mini-dots (Tier 4 — spatial dedup 18px dot-to-dot, 24px dot-to-bracket; capped to 8 under heavy threat).
             int spotCap = incomingCount >= 4 ? Mathf.Min(8, SpotDotPoolSize) : SpotDotPoolSize;

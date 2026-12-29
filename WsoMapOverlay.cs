@@ -44,9 +44,11 @@ namespace SALVO
             public Image Icon;
             public TextMeshProUGUI Label;
             public string LastText;
+            public int LastMode; // -1 = unset, 0 = minimap, 1 = maximized
         }
-        private const int ResupplyMapPoolCap = 24;
+        private const int ResupplyMapPoolCap = 16;
         private readonly List<ResupplyMapSlot> _resupplyMapPool = new List<ResupplyMapSlot>(ResupplyMapPoolCap);
+        private TMP_FontAsset _cachedMapFont;
         private static readonly string[] MapPctStrings = BuildMapPctStrings();
 
         private static string[] BuildMapPctStrings()
@@ -279,6 +281,7 @@ namespace SALVO
 
         private ResupplyMapSlot GetOrCreateResupplyMapSlot(int index, Transform parent)
         {
+            if (_cachedMapFont == null) _cachedMapFont = WsoTheme.FindNativeFont();
             while (_resupplyMapPool.Count <= index)
             {
                 var go = new GameObject("SalvoMapResupply_" + _resupplyMapPool.Count, typeof(RectTransform));
@@ -297,14 +300,14 @@ namespace SALVO
                 ico.rectTransform.anchoredPosition = Vector2.zero;
                 ico.rectTransform.sizeDelta = new Vector2(11f, 11f);
 
-                var lbl = WsoTheme.CreateText(go.transform, "Lbl", "", 9f, WsoTheme.WorldBlue, TextAlignmentOptions.MidlineLeft, WsoTheme.FindNativeFont());
+                var lbl = WsoTheme.CreateText(go.transform, "Lbl", "", 9f, WsoTheme.WorldBlue, TextAlignmentOptions.MidlineLeft, _cachedMapFont);
                 lbl.textWrappingMode = TextWrappingModes.NoWrap;
                 lbl.fontStyle = FontStyles.Bold;
                 lbl.raycastTarget = false;
                 lbl.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
                 lbl.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
                 lbl.rectTransform.pivot = new Vector2(0f, 0.5f);
-                lbl.rectTransform.anchoredPosition = new Vector2(8f, 0f);
+                lbl.rectTransform.anchoredPosition = new Vector2(-2f, 0f);
                 lbl.rectTransform.sizeDelta = new Vector2(34f, 13f);
                 lbl.gameObject.SetActive(false);
 
@@ -315,13 +318,15 @@ namespace SALVO
                     Rt = rt,
                     Icon = ico,
                     Label = lbl,
-                    LastText = null
+                    LastText = null,
+                    LastMode = -1
                 });
             }
             return _resupplyMapPool[index];
         }
 
         // Renders allied low-ammo icons cleanly above unit icons on BOTH the corner minimap and the maximized 2D map.
+        // Zero Canvas hierarchy churn: never calls SetAsLastSibling() per tick, and only writes RectTransforms on actual change.
         private void SyncResupplyMapIcons(DynamicMap dm, Transform parent, WsoResupply resupply, bool ru)
         {
             var needList = resupply.UnitsNeedingSupply;
@@ -332,6 +337,7 @@ namespace SALVO
             }
 
             bool maxMap = DynamicMap.mapMaximized;
+            int curMode = maxMap ? 1 : 0;
             float yOffset = maxMap ? 12f : 9f;
             float iconPx = maxMap ? 13f : 11f;
             float dedupSq = maxMap ? (22f * 22f) : (14f * 14f);
@@ -359,15 +365,29 @@ namespace SALVO
                 var slot = GetOrCreateResupplyMapSlot(used, parent);
                 if (slot.Root == null) continue;
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-                slot.Root.transform.SetAsLastSibling();
-                slot.Rt.position = targetPos;
-                slot.Icon.rectTransform.sizeDelta = new Vector2(iconPx, iconPx);
+                if ((slot.Rt.position - targetPos).sqrMagnitude > 2.0f)
+                    slot.Rt.position = targetPos;
+
+                bool slotDirty = false;
+                if (slot.LastMode != curMode)
+                {
+                    slot.Icon.rectTransform.sizeDelta = new Vector2(iconPx, iconPx);
+                    if (maxMap)
+                    {
+                        slot.Icon.rectTransform.anchoredPosition = new Vector2(-10f, 0f);
+                        if (!slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(true);
+                    }
+                    else
+                    {
+                        slot.Icon.rectTransform.anchoredPosition = Vector2.zero;
+                        if (slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(false);
+                    }
+                    slot.LastMode = curMode;
+                    slotDirty = true;
+                }
 
                 if (maxMap)
                 {
-                    slot.Icon.rectTransform.anchoredPosition = new Vector2(-10f, 0f);
-                    slot.Label.rectTransform.anchoredPosition = new Vector2(-2f, 0f);
-                    if (!slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(true);
                     string txt = info.AmmoPercent < 0f
                         ? (ru ? "\u0411\u041A" : "AMMO")
                         : MapPctStrings[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
@@ -375,14 +395,12 @@ namespace SALVO
                     {
                         slot.Label.text = txt;
                         slot.LastText = txt;
-                        _resupplyMapPool[used] = slot;
+                        slotDirty = true;
                     }
                 }
-                else
-                {
-                    slot.Icon.rectTransform.anchoredPosition = Vector2.zero;
-                    if (slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(false);
-                }
+
+                if (slotDirty)
+                    _resupplyMapPool[used] = slot;
 
                 used++;
             }

@@ -273,9 +273,38 @@ namespace SALVO
 
         public bool SalvoBurstActive => _salvoUntil > Time.time;
 
+        public enum TargetHoldReason
+        {
+            None = 0,
+            Range,
+            Angle,
+            Terrain,
+            Reload,
+            Doctrine,
+            NoAmmo,
+            Salvo,
+            Laser,
+            Armor
+        }
+
+        public struct NoseFocusView
+        {
+            public Unit Target;
+            public TargetHoldReason HoldReason;
+            public string WeaponCode;
+            public float DistKm;
+            public bool ReadyToFire;
+            public bool Switching;
+        }
+
         public IReadOnlyList<EngagedTargetView> ActiveEngagements => _activeEngagements;
         public IReadOnlyList<Unit> SpottedEnemies => _spottedEnemies;
-        public void ClearSpottedEnemies() => _spottedEnemies.Clear();
+        public void ClearSpottedEnemies()
+        {
+            _spottedEnemies.Clear();
+            NoseFocus = default;
+        }
+        public NoseFocusView NoseFocus { get; private set; }
         public PlannedIntentView PlannedIntent { get; private set; }
         public WsoIntentIcon ActiveIntentIcon { get; private set; }
         public float ActiveTargetDistKm { get; private set; }
@@ -319,6 +348,120 @@ namespace SALVO
         {
             HasPriorityZone = false;
             PriorityZonePos = default;
+        }
+
+        private void UpdateNoseFocus(
+            Aircraft ac,
+            WsoDoctrineStore store,
+            string presetId,
+            Doctrine doctrine,
+            int totalReadyAmmo,
+            int rejRange,
+            int rejAngle,
+            int rejLos,
+            int rejAllow,
+            int rejArmor,
+            int rejLaser,
+            int rejSalvo,
+            Unit activeShotTarget = null,
+            string activeShotWpn = null,
+            bool activeShotReady = false)
+        {
+            if (ac == null || ac.disabled || _candidates.Count == 0)
+            {
+                NoseFocus = default;
+                return;
+            }
+
+            Vector3 acPos = ac.transform.position;
+            Vector3 fwd = ac.transform.forward;
+            float bestAng = 14f;
+            int bestIdx = -1;
+            float bestDist = 0f;
+
+            for (int i = 0; i < _candidates.Count; i++)
+            {
+                var c = _candidates[i];
+                if (!c.LiveTracked || c.Unit == null || c.Unit.disabled) continue;
+                Vector3 to = c.Unit.transform.position - acPos;
+                float dist = to.magnitude;
+                if (dist < 150f || dist > 45000f) continue;
+                float ang = Vector3.Angle(fwd, to / dist);
+                if (ang < bestAng)
+                {
+                    bestAng = ang;
+                    bestIdx = i;
+                    bestDist = dist;
+                }
+            }
+
+            if (bestIdx < 0)
+            {
+                NoseFocus = default;
+                return;
+            }
+
+            var focus = _candidates[bestIdx];
+            Unit u = focus.Unit;
+            bool isPlanned = PlannedIntent.Target == u || activeShotTarget == u;
+            bool ready = activeShotReady && activeShotTarget == u;
+            string wpnCode = (activeShotTarget == u && !string.IsNullOrEmpty(activeShotWpn))
+                ? activeShotWpn
+                : (PlannedIntent.Target == u ? PlannedIntent.WeaponCode : (_heldGunTarget == u ? "GUN" : ""));
+
+            TargetHoldReason reason = TargetHoldReason.None;
+            if (!ready)
+            {
+                if (totalReadyAmmo <= 0)
+                {
+                    reason = _heldGunTarget == u ? TargetHoldReason.None : TargetHoldReason.NoAmmo;
+                }
+                else
+                {
+                    // Check best weapon station for this specific nose-aimed target so the player sees why WSO is holding.
+                    float bestMaxM = 0f;
+                    bool anyAllowed = false;
+                    string fallbackWpn = wpnCode;
+                    var stations = ac.weaponStations;
+                    if (stations != null)
+                    {
+                        for (int s = 0; s < stations.Count; s++)
+                        {
+                            var ws = stations[s];
+                            if (ws == null || ws.WeaponInfo == null || ws.Ammo <= 0 || ws.WeaponInfo.gun || ws.WeaponInfo.cargo || ws.WeaponInfo.jammer) continue;
+                            var wi = ws.WeaponInfo;
+                            if (!store.IsWeaponAllowed(presetId, wi)) continue;
+                            anyAllowed = true;
+                            store.GetWeaponRangeKm(presetId, wi, out _, out float maxKm, out _, out _, out _);
+                            float maxM = maxKm * 1000f;
+                            if (maxM > bestMaxM)
+                            {
+                                bestMaxM = maxM;
+                                if (string.IsNullOrEmpty(fallbackWpn)) fallbackWpn = GetCompactWeaponCode(wi);
+                            }
+                        }
+                    }
+                    wpnCode = fallbackWpn;
+                    if (!anyAllowed) reason = TargetHoldReason.Doctrine;
+                    else if (bestMaxM > 0f && bestDist > bestMaxM) reason = TargetHoldReason.Range;
+                    else if (rejLos > 0) reason = TargetHoldReason.Terrain;
+                    else if (rejAngle > 0 && bestAng > 8f) reason = TargetHoldReason.Angle;
+                    else if (rejLaser > 0) reason = TargetHoldReason.Laser;
+                    else if (rejSalvo > 0) reason = TargetHoldReason.Salvo;
+                    else if (rejArmor > 0) reason = TargetHoldReason.Armor;
+                    else if (rejRange > 0) reason = TargetHoldReason.Range;
+                }
+            }
+
+            NoseFocus = new NoseFocusView
+            {
+                Target = u,
+                HoldReason = reason,
+                WeaponCode = wpnCode ?? "",
+                DistKm = bestDist * 0.001f,
+                ReadyToFire = ready,
+                Switching = isPlanned && !ready
+            };
         }
 
         // One plain-language line for the HUD: the dominant gate that is holding fire right now
@@ -1732,6 +1875,7 @@ namespace SALVO
                     }
                 }
 
+                UpdateNoseFocus(ac, store, activePresetId, doctrine, totalReadyAmmo, rejRange, rejAngle, rejLos, rejAllow, rejArmor, rejLaser, rejSalvo);
                 if (logDecisions && Time.time - _lastNoTargetLog > 6f)
                 {
                     _lastNoTargetLog = Time.time;
@@ -1812,6 +1956,7 @@ namespace SALVO
             }
 
             var top = _shotQueue[firstValid];
+            UpdateNoseFocus(ac, store, activePresetId, doctrine, totalReadyAmmo, rejRange, rejAngle, rejLos, rejAllow, rejArmor, rejLaser, rejSalvo, top.Target, GetCompactWeaponCode(top.Station.WeaponInfo), true);
             if (top.Target != _prevPlannedTarget)
             {
                 _prevPlannedTarget = top.Target;

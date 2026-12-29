@@ -2,6 +2,19 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
+## [1.0.7]
+
+Map-overlay stutter fix, glide-bomb cliff clearance, 8-slot nose-focus target markers, and MFD layout polish.
+
+### Fixed
+- **Eliminated `DynamicMap` canvas stutters (`WsoMapOverlay.cs`):** removed per-tick `SetAsLastSibling()` hierarchy churn across pooled resupply map icons, cached the native TMP font once instead of scanning assets per slot, and gated position/layout writes to actual changes.
+- **Glide-bomb cliff & ridge clearance (`WsoFireControl.Scoring.cs`):** lowered trajectory clearance target endpoint from `+120 m` to `+10 m`, removed the synthetic `+420 m` glide loft, added a dedicated terminal 15% cliff check into `target + 6 m`, and stopped blindly releasing when the per-tick raycast budget is hit.
+- **MFD layout fixes (`WsoMfdTabSettings.cs`, `WsoMfdTabOrdnance.cs`, `WsoMfdTabRadar.cs`):** fixed `UiScaleCard` right-column width math, widened Ordnance weapon titles and the Salvo Reset pill for Russian labels, and raised sub-11px radar range-ring labels for crisp 1080p readability.
+
+### Added
+- **8-slot Nose-Focus Target Square (`WsoFireControl.cs`, `WsoHudWorldMarkers.cs`):** looking or flying toward a distant observed enemy displays a compact 8-slot corner/edge bracket showing live WSO status (`SEEN / NEXT / RDY`), hold reason (`FAR / TURN / ROCK / DOCT / NO AMMO / ARMOR`), selected weapon, EW jam status, and distance — using only active cues.
+- **2-page MFD Icon Legend (`WsoMfdOverlays.cs`):** added a visual 8-slot target square diagram page explaining every corner/side slot and hold code in EN + RU (including Plain/Simple labels).
+
 ## [1.0.6]
 
 Repository cleanup and documentation alignment.

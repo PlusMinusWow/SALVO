@@ -973,10 +973,10 @@ namespace SALVO
         }
 
         // Zero-alloc 6-segment sampled trajectory terrain clearance for glide bombs and
-        // cluster carriers (incl. flagless dispensers). Never use a straight-line LOS gate:
-        // it models the ballistic apex / glide loft along the real release-to-impact arc
-        // and rejects only a true static-terrain intersection.
-        // Cached 1.0 s per target (600 m drift guard), hard-capped at 2 evals per tick.
+        // cluster carriers (incl. flagless dispensers). Models the true shallow glide slope
+        // down to target elevation (+10 m) plus a dedicated terminal cliff check so ridges
+        // directly in front of the target block release.
+        // Cached 1.0 s per target (600 m drift guard), hard-capped at 4 evals per tick.
         private bool CheckTrajectoryTerrainClearance(
             Vector3 acPos,
             Vector3 acVel,
@@ -995,18 +995,17 @@ namespace SALVO
                 if (!glide && cached.HasBallistic) return cached.ClearBallistic;
             }
 
-            if (_trajEvalsThisTick >= 2) return true;
+            // Never blindly release when per-tick raycast budget is exhausted; wait one tick (0.25 s).
+            if (_trajEvalsThisTick >= 4) return false;
             _trajEvalsThisTick++;
 
-            Vector3 p0 = acPos + Vector3.up * 25f;
-            Vector3 p1 = targetPos + Vector3.up * 120f;
-            Vector3 delta = p1 - p0;
-            float horizDist = Mathf.Max(1f, new Vector2(delta.x, delta.z).magnitude);
+            Vector3 p0 = acPos + Vector3.up * 12f;
+            Vector3 p1 = targetPos + Vector3.up * (glide ? 10f : 24f);
 
             // Free-fall / dispenser: mild ballistic apex proportional to upward release velocity.
-            // Glide: slight loft peaking around t = 0.25..0.35, never dipping below the glide slope.
-            float ballisticApex = Mathf.Max(0f, acVel.y) * 1.5f + 30f;
-            float loft = glide ? Mathf.Clamp(horizDist * 0.06f, 40f, 420f) : 0f;
+            // Glide: real shallow glide slope (only mild climb if aircraft is pitching up; never a fake +420 m loft).
+            float ballisticApex = Mathf.Max(0f, acVel.y) * 1.5f + 25f;
+            float glideClimb = glide ? Mathf.Clamp(acVel.y * 1.2f, 0f, 55f) : 0f;
 
             int mask = PhysicsLayers.StaticsMask;
             Vector3 prev = p0;
@@ -1017,7 +1016,7 @@ namespace SALVO
                 float t = (i + 1) / 6f;
                 Vector3 pt = Vector3.Lerp(p0, p1, t);
                 if (glide)
-                    pt.y += loft * Mathf.Sin(Mathf.PI * Mathf.Min(1f, t / 0.62f));
+                    pt.y += glideClimb * Mathf.Sin(Mathf.PI * t);
                 else
                     pt.y += ballisticApex * Mathf.Sin(Mathf.PI * t);
 
@@ -1027,6 +1026,16 @@ namespace SALVO
                     break;
                 }
                 prev = pt;
+            }
+
+            // Terminal cliff/ridge check for glide bombs: verify the final 15% approach directly into target + 6 m.
+            if (clear && glide)
+            {
+                Vector3 finalApproach = Vector3.Lerp(p0, p1, 0.85f);
+                finalApproach.y = Mathf.Max(finalApproach.y, targetPos.y + 18f);
+                Vector3 impactPt = targetPos + Vector3.up * 6f;
+                if (Physics.Linecast(finalApproach, impactPt, out hit, mask))
+                    clear = false;
             }
 
             if (_trajClearanceCache.Count > 128)

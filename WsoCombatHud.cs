@@ -226,6 +226,16 @@ namespace SALVO
         private const int ResupplyTagPoolSize = 12;
         private readonly ResupplyTagSlot[] _resupplyTags = new ResupplyTagSlot[ResupplyTagPoolSize];
 
+        // 8-Slot Nose-Focus Target Square (distant/nose-aimed enemy readiness & hold reason):
+        // Slots: 0=TL(Status), 1=T(HoldReason), 2=TR(Salvo/PD), 3=L(EW/Laser),
+        //        4=R(Weapon), 5=BL(Mode), 6=B(Distance), 7=BR(Readiness/Pk).
+        private GameObject _noseFocusRoot;
+        private RectTransform _noseFocusRt;
+        private Image[] _noseFocusCorners;
+        private readonly TMP_Text[] _noseFocusSlots = new TMP_Text[8];
+        private readonly string[] _noseFocusLastText = new string[8];
+        private Color _noseFocusLastColor = Color.clear;
+
         // Planned-Target Pre-Intent Diamond Marker
         private GameObject _plannedRoot;
         private RectTransform _plannedRt;

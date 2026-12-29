@@ -310,17 +310,17 @@ namespace SALVO
                     () => { GetPilotStats?.Invoke()?.ResetCareer(); _dirty = true; });
             });
 
-            // Left Card 3: MFD interface scale (80-120%) + learned-rules save stamp.
+            // Right Card 3: MFD interface scale (80-120%) + learned-rules save stamp.
             var uiCard = CreateChamferCard(root, "UiScaleCard", WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _, out _);
             WsoTheme.SetRect(uiCard.GetComponent<RectTransform>(), RightX, 384f, RightW, 120f);
             _sUiHdr = MakeText(uiCard.transform, "Hdr", "", 13f, WsoTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            WsoTheme.SetRect(_sUiHdr.rectTransform, 16f, 10f, LeftW - 60f, 22f);
+            WsoTheme.SetRect(_sUiHdr.rectTransform, 16f, 10f, RightW - 280f, 22f);
 
             _sUiScaleLbl = MakeText(uiCard.transform, "ScaleLbl", "", 12f, WsoTheme.TextSub, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            WsoTheme.SetRect(_sUiScaleLbl.rectTransform, 16f, 44f, 360f, 30f);
+            WsoTheme.SetRect(_sUiScaleLbl.rectTransform, 16f, 44f, RightW - 200f, 30f);
 
             var scDec = CreateHoldRepeatButton(uiCard.transform, "ScaleDec", 32f, 30f, WsoTheme.GunmetalElev, WsoTheme.FrameMuted, () => StepMfdScale(-5));
-            WsoTheme.SetRect(scDec.GetComponent<RectTransform>(), LeftW - 168f, 44f, 32f, 30f);
+            WsoTheme.SetRect(scDec.GetComponent<RectTransform>(), RightW - 168f, 44f, 32f, 30f);
             var scDecIc = WsoTheme.CreateImage(scDec.transform, "Ic", WsoProceduralSprites.IconMinus, WsoTheme.TextPrimary);
             scDecIc.preserveAspect = true;
             scDecIc.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
@@ -328,10 +328,10 @@ namespace SALVO
             scDecIc.rectTransform.sizeDelta = new Vector2(12f, 12f);
 
             _sUiScaleVal = MakeText(uiCard.transform, "ScaleVal", "100%", 13f, WsoTheme.Phosphor, TextAlignmentOptions.Center, FontStyles.Bold);
-            WsoTheme.SetRect(_sUiScaleVal.rectTransform, LeftW - 132f, 44f, 64f, 30f);
+            WsoTheme.SetRect(_sUiScaleVal.rectTransform, RightW - 132f, 44f, 64f, 30f);
 
             var scInc = CreateHoldRepeatButton(uiCard.transform, "ScaleInc", 32f, 30f, WsoTheme.GunmetalElev, WsoTheme.FrameMuted, () => StepMfdScale(5));
-            WsoTheme.SetRect(scInc.GetComponent<RectTransform>(), LeftW - 64f, 44f, 32f, 30f);
+            WsoTheme.SetRect(scInc.GetComponent<RectTransform>(), RightW - 64f, 44f, 32f, 30f);
             var scIncIc = WsoTheme.CreateImage(scInc.transform, "Ic", WsoProceduralSprites.IconPlus, WsoTheme.TextPrimary);
             scIncIc.preserveAspect = true;
             scIncIc.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
@@ -339,7 +339,7 @@ namespace SALVO
             scIncIc.rectTransform.sizeDelta = new Vector2(12f, 12f);
 
             _sUiStampTxt = MakeText(uiCard.transform, "Stamp", "", 11f, WsoTheme.TextMuted, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
-            SetTopRight(_sUiStampTxt.rectTransform, 16f, 10f, 260f, 22f);
+            SetTopRight(_sUiStampTxt.rectTransform, 16f, 10f, 240f, 22f);
 
             // Combat HUD mode toggle: Native 3D HUD/visor vs classic bottom 2D bar
             _sHudPosLbl = MakeText(uiCard.transform, "HudPosLbl", "", 12f, WsoTheme.TextSub, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);

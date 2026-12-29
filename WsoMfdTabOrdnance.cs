@@ -94,13 +94,14 @@ namespace SALVO
             _heroSil.preserveAspect = true;
             StretchFill(_heroSil.rectTransform, 10f, 8f, -10f, -8f);
 
-            // Right details (tightened header stack + scrollable full weapon description)
-            _heroTitleTxt = MakeText(_heroStage.transform, "Title", "", 21f, WsoTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            WsoTheme.SetRect(_heroTitleTxt.rectTransform, 328f, 10f, 218f, 28f);
+            // Right details (widened header stack so long weapon names don't clip + scrollable description)
+            float titleW = Mathf.Max(234f, w - 496f);
+            _heroTitleTxt = MakeText(_heroStage.transform, "Title", "", 20f, WsoTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            WsoTheme.SetRect(_heroTitleTxt.rectTransform, 328f, 10f, titleW, 28f);
             _heroTitleTxt.overflowMode = TextOverflowModes.Ellipsis;
 
             var autoBtn = CreateChamferCard(_heroStage.transform, "AutoSwitch", WsoTheme.GunmetalElev, WsoTheme.Phosphor, out _heroAutoBg, out _heroAutoBorder);
-            WsoTheme.SetRect(autoBtn.GetComponent<RectTransform>(), w - 172f, 14f, 156f, 40f);
+            WsoTheme.SetRect(autoBtn.GetComponent<RectTransform>(), w - 160f, 14f, 144f, 40f);
             AttachClick(autoBtn, () =>
             {
                 if (!_hasSelWeapon) return;
@@ -113,12 +114,12 @@ namespace SALVO
                 _dirty = true;
             });
             _heroAutoLed = WsoTheme.CreateImage(autoBtn.transform, "Led", WsoProceduralSprites.Circle, WsoTheme.Phosphor);
-            WsoTheme.SetRect(_heroAutoLed.rectTransform, 12f, 15f, 10f, 10f);
-            _heroAutoTxt = MakeText(autoBtn.transform, "Lbl", "", 12f, WsoTheme.Phosphor, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            WsoTheme.SetRect(_heroAutoTxt.rectTransform, 28f, 0f, 122f, 40f);
+            WsoTheme.SetRect(_heroAutoLed.rectTransform, 10f, 15f, 10f, 10f);
+            _heroAutoTxt = MakeText(autoBtn.transform, "Lbl", "", 11.5f, WsoTheme.Phosphor, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            WsoTheme.SetRect(_heroAutoTxt.rectTransform, 26f, 0f, 112f, 40f);
 
             _heroRoleTxt = MakeText(_heroStage.transform, "Role", "", 12f, WsoTheme.TextSub, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
-            WsoTheme.SetRect(_heroRoleTxt.rectTransform, 328f, 38f, 218f, 18f);
+            WsoTheme.SetRect(_heroRoleTxt.rectTransform, 328f, 38f, titleW, 18f);
             _heroRoleTxt.overflowMode = TextOverflowModes.Ellipsis;
 
             _heroSpecsTxt = MakeText(_heroStage.transform, "Specs", "", 13f, WsoTheme.Phosphor, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
@@ -352,11 +353,11 @@ namespace SALVO
             WsoTheme.SetRect(c1.GetComponent<RectTransform>(), 16f, 10f, 224f, 122f);
             _instSalvoCard = c1.transform;
 
-            _instSalvoHdr = MakeText(c1.transform, "Hdr", "", 12f, WsoTheme.TextMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            WsoTheme.SetRect(_instSalvoHdr.rectTransform, 10f, 5f, 130f, 18f);
+            _instSalvoHdr = MakeText(c1.transform, "Hdr", "", 11.5f, WsoTheme.TextMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            WsoTheme.SetRect(_instSalvoHdr.rectTransform, 10f, 5f, 122f, 18f);
 
             _instSalvoResetBtn = CreateChamferPill(c1.transform, "SalvoReset", WsoTheme.GunmetalElev, WsoTheme.CombatAmber, out _);
-            WsoTheme.SetRect(_instSalvoResetBtn.GetComponent<RectTransform>(), 144f, 5f, 48f, 18f);
+            WsoTheme.SetRect(_instSalvoResetBtn.GetComponent<RectTransform>(), 136f, 5f, 54f, 18f);
             AttachClick(_instSalvoResetBtn, () =>
             {
                 if (!_hasSelWeapon) return;
@@ -366,7 +367,7 @@ namespace SALVO
                 _audio?.PlayClickSoft();
                 _dirty = true;
             });
-            _instSalvoResetTxt = MakeText(_instSalvoResetBtn.transform, "Lbl", "AUTO", 12f, WsoTheme.AmberBright, TextAlignmentOptions.Center, FontStyles.Bold);
+            _instSalvoResetTxt = MakeText(_instSalvoResetBtn.transform, "Lbl", "AUTO", 11f, WsoTheme.AmberBright, TextAlignmentOptions.Center, FontStyles.Bold);
             StretchFill(_instSalvoResetTxt.rectTransform, 0f, 0f, 0f, 0f);
             _instSalvoResetBtn.SetActive(false);
 

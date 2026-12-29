@@ -818,19 +818,19 @@ namespace SALVO
             radarGrid.preserveAspect = true;
             StretchFill(radarGrid.rectTransform, 0f, 0f, 0f, 0f);
 
-            _tacBandC = MakeText(dialGo.transform, "BandC", "CLOSE 6k", 10f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.76f), TextAlignmentOptions.Center, FontStyles.Bold);
+            _tacBandC = MakeText(dialGo.transform, "BandC", "CLOSE 6k", 11f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.80f), TextAlignmentOptions.Center, FontStyles.Bold);
             _tacBandC.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _tacBandC.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _tacBandC.rectTransform.anchoredPosition = new Vector2(0f, RadarScopeDiam * (6000f / 36000f) * 0.5f + 9f);
             _tacBandC.rectTransform.sizeDelta = new Vector2(96f, 14f);
 
-            _tacBandM = MakeText(dialGo.transform, "BandM", "MID 18k", 10f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.76f), TextAlignmentOptions.Center, FontStyles.Bold);
+            _tacBandM = MakeText(dialGo.transform, "BandM", "MID 18k", 11f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.80f), TextAlignmentOptions.Center, FontStyles.Bold);
             _tacBandM.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _tacBandM.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _tacBandM.rectTransform.anchoredPosition = new Vector2(0f, RadarScopeDiam * (18000f / 36000f) * 0.5f + 9f);
             _tacBandM.rectTransform.sizeDelta = new Vector2(96f, 14f);
 
-            _tacBandF = MakeText(dialGo.transform, "BandF", "FAR 36k", 10f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.76f), TextAlignmentOptions.Center, FontStyles.Bold);
+            _tacBandF = MakeText(dialGo.transform, "BandF", "FAR 36k", 11f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.80f), TextAlignmentOptions.Center, FontStyles.Bold);
             _tacBandF.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _tacBandF.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _tacBandF.rectTransform.anchoredPosition = new Vector2(0f, RadarScopeDiam * 0.5f - 12f);
