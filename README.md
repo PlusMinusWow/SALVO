@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="docs/media/logo.jpg" alt="SALVO+ Logo" width="124" />
+<img src="docs/media/icon-centered.jpg" alt="SALVO+ Logo" width="124" />
 
 # SALVO+
 
-**A back-seat Weapon Systems Officer (WSO) for Nuclear Option.**
-You fly the aircraft. SALVO+ handles weapon salvos, flares, ECM jamming, laser point-defense, and tactical HUD markers.
+**Your automated co-pilot & WSO for Nuclear Option.**
+You fly the aircraft. SALVO+ handles weapon choice, smart salvos, flares, ECM jamming, laser defense, and tactical HUD markers.
 
 [![Version 1.0.7](https://img.shields.io/badge/Version-1.0.7-16a34a?style=flat-square)](#install)
 [![Nuclear Option 0.35.4+](https://img.shields.io/badge/Nuclear%20Option-0.35.4%2B-0284c7?style=flat-square)](#install)
@@ -20,10 +20,10 @@ You fly the aircraft. SALVO+ handles weapon salvos, flares, ECM jamming, laser p
 <summary><b>Русский (кратко прямо здесь / развернуть)</b></summary>
 <br />
 
-**SALVO+** садит второго пилота-оператора (WSO) в твой самолёт или вертолёт в **Nuclear Option**. Ты пилотируешь и маневрируешь, а мод сам подбирает оружие и размер залпа, отстреливает ЛТЦ, ставит помехи РЭБ, сбивает ракеты лазером и выводит тактические метки прямо в 3D-HUD и на карту.
+**SALVO+** добавляет автоматического второго пилота (WSO) в твой самолёт или вертолёт. Ты пилотируешь и маневрируешь, а мод сам подбирает оружие и залп, отстреливает ЛТЦ, ставит помехи РЭБ, сбивает ракеты лазером и выводит тактические метки прямо в 3D-HUD и на карту.
 
 - **Открыть полную страницу на русском со всеми скриншотами:** [README.ru.md](README.ru.md)
-- **Установка:** кинь `SALVO.dll` в `BepInEx/plugins/SALVO/SALVO.dll` (или ставь через NOMM).
+- **Установка:** ставь прямо через **NOMM** или кинь `SALVO.dll` в `BepInEx/plugins/SALVO/SALVO.dll`.
 - **Клавиши:** `[2]` боев/безопасный режим, `[3]` круг доктрин, `[4]` смена доктрины, `[5]` зона приоритета, `[6]` консоль MFD, `[F1]` настройки BepInEx.
 - **Мультиплеер:** на MP-клиентах автоматика отключена (только пассивный просмотр), в одиночке и у хоста работает всё.
 
@@ -42,7 +42,7 @@ You fly the aircraft. SALVO+ handles weapon salvos, flares, ECM jamming, laser p
 
 ## What It Looks Like in Combat
 
-Everything below is drawn natively inside Nuclear Option (single `SALVO.dll`, no external asset packs). Each element can be tuned or turned off inside the MFD (`[6]`) or `[F1]`.
+Everything below is drawn natively inside the game with no external asset packs. Any element can be tuned or turned off inside the MFD (`[6]`) or `[F1]`.
 
 <table>
   <tr>
@@ -53,8 +53,8 @@ Everything below is drawn natively inside Nuclear Option (single `SALVO.dll`, no
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/media/crop_world_markers_hl.jpg" alt="3D world markers and planned target brackets" width="100%" /><br />
-      <b>3D World Markers &amp; Target Intent</b><br />
-      <sub>Live brackets show active locks and salvo sizes (<code>AGM48 x3</code>), blue diamonds mark the next planned target (<code>! LR SAM</code>), and dense clusters auto-collapse so the screen stays readable.</sub>
+      <b>3D World Markers &amp; 8-Slot Target Square</b><br />
+      <sub>Live brackets show active locks and salvo sizes (<code>AGM48 x3</code>), blue diamonds mark the next planned target (<code>! LR SAM</code>), and aiming at a distant enemy shows live status &amp; why fire is held (<code>FAR</code>, <code>TURN</code>, <code>ROCK</code>, <code>DOCT</code>).</sub>
     </td>
   </tr>
   <tr>
@@ -95,7 +95,7 @@ Press `[6]` anytime to open the 20-button MFD console. Every setting has a short
 </div>
 
 <details>
-<summary><b>More MFD screens (Doctrine, Defense &amp; AI, Radar, Settings, Tour)</b></summary>
+<summary><b>More MFD screens (Doctrine, Defense &amp; AI, Radar, Settings)</b></summary>
 <br />
 <table>
   <tr>
@@ -125,11 +125,11 @@ Press `[6]` anytime to open the 20-button MFD console. Every setting has a short
 
 ## What SALVO+ Handles for You
 
-- **Smart Salvos & Weapon Choice:** picks the right store for the target, respects hard `[MIN..MAX]` salvo limits, leads moving targets with CCIP/glide bombs, and auto-intercepts cruise/nuclear threats without holding back reserve AAMs.
-- **Gun Handoff:** when out of missiles (or closing in on a slow target/cruise missile you can catch), automatically highlights the best nose-line gun target so you can pull the trigger manually.
-- **Flares, ECM & Laser PD:** fires flares faster against multiple IR missiles, cuts jet throttle to `0%` on close IR launches (automatically skipped on helicopters/rotorcraft so you never lose lift), notches radar threats, and yields C-75 offensive laser immediately to incoming missiles.
-- **Allied Resupply Visibility:** marks friendly units running low on ammo with compact above-unit tags (no selection brackets) plus icons on both the minimap and the maximized 2D map.
-- **Adaptive Learning:** remembers what salvo sizes and launch ranges actually worked in your past sorties and adjusts over time (can be turned off in `[F1]`).
+- **Smart Salvos & Weapon Choice:** picks the right weapon for the target, respects your min/max salvo limits, leads moving targets with bombs, and skips glide-bomb drops when a ridge or cliff blocks the approach.
+- **Gun Handoff:** when out of missiles (or closing on a slow target you can catch), automatically highlights the best nose-line gun target so you can pull the trigger manually.
+- **Flares, ECM & Laser Defense:** pops flares faster against multiple IR missiles, cuts jet throttle on close IR threats (automatically skipped on helicopters so you never lose lift), helps notch radars, and turns your defensive laser onto incoming missiles instantly.
+- **Allied Resupply Tags:** marks low-ammo allies with compact above-unit tags plus icons on both the minimap and full 2D map.
+- **Learns Over Time:** remembers what salvo sizes and ranges worked in past sorties and adjusts automatically (toggleable in `[F1]`).
 
 ---
 
@@ -148,8 +148,8 @@ Press `[6]` anytime to open the 20-button MFD console. Every setting has a short
 
 ## Install
 
-1. Install **BepInEx 5.x** into your **Nuclear Option** (`0.35.4+`) folder.
-2. Download `SALVO.dll` from the [latest release](https://github.com/PlusMinusWow/SALVO/releases/latest) and place it in `BepInEx/plugins/SALVO/SALVO.dll` (or install through **NOMM** once listed).
+1. Install directly through **NOMM** (easiest), or install **BepInEx 5.x** into your game folder (`0.35.4+`).
+2. Manual install: download `SALVO.dll` from the [latest release](https://github.com/PlusMinusWow/SALVO/releases/latest) and copy it into `BepInEx/plugins/SALVO/SALVO.dll`.
 3. Want to build from source?
 
 ```powershell
@@ -161,7 +161,7 @@ dotnet build ./SALVO.csproj -c Release -p:GamePath="<path-to-Nuclear-Option>"
 ## Fair Play, Multiplayer & Local Files
 
 - **Multiplayer:** on MP clients, SALVO+ switches automatically to **passive read-only mode** (no auto-fire, flares, Laser PD, jamming, or battery drain). Full automation runs in singleplayer and when hosting.
-- **No wallhacks / no hidden data:** targets, AA rings, heat zones, and EW threats use strictly faction-observed contacts (`ti.Observed()` and your own MWS).
+- **No wallhacks:** targets, AA rings, heat zones, and EW threats only use contacts your own faction can actually see.
 - **100% offline:** zero external connections, zero analytics, zero uploads. The optional 2nd-screen MFD mirror is off by default and binds only to `127.0.0.1:7842`.
 - **Self-contained local storage:** all runtime data (`salvo_adaptive_profile.txt`, `salvo_pilot_stats.txt`, `combat_telemetry.csv`, `flight_recorder.csv`) stays inside `<mod folder>/data/` next to `SALVO.dll`. Standard BepInEx config lives in `BepInEx/config/salvo.nuclearoption.cfg`. Delete the mod folder to uninstall cleanly.
 
