@@ -4,17 +4,30 @@ All notable changes to **SALVO+** are documented in this file.
 
 ## [1.0.8]
 
-Master-safe, HUD visibility and bombing/defense correctness update.
+SALVO+ v1.0.8 — quality-of-life and fair-play update.
 
-### Changed
-- **Master `SAFE` kill-switch (`[2]`):** `SAFE` now stops all active logic — auto-flares, ECM/jammer, Laser PD, jamming pods, IR auto-throttle and fire control — and MFD defense tiles show `MASTER SAFE` instead of a misleading `ON`. Disarming clears the `WINCHESTER` badge, gun brackets and planned-intent markers; Defense state and throttle are reset cleanly on SAFE/disable.
-- **Hide interface (`[7]` / `HIDE INTERFACE`):** added a master visual toggle that hides every SALVO HUD element (native 3D HUD, world markers, maps, panels) while all mod logic keeps running. Listed in the Controls table.
-- **Bombs & terrain:** free-fall bombs and dispensers now follow a real 24-sample ballistic path (drag, altitude, speed, dive/lob) for terrain clearance; glide bombs keep the 6-segment path plus a terminal cliff/ridge check. The target's own colliders and nearby building colliders are ignored, and a deferred per-tick raycast budget is no longer cached as clear.
-- **Resupply providers with ammo %:** when out of ordnance, allied `Refueler` / `Rearmer` vehicles are marked with fuel/ammo kind and remaining ammo stock percent (`БК 78%` / `AMMO 78%`), sorted by distance/stock and crowding-checked in world markers.
-- **Exact-target missile interception:** a missile is treated as a self-threat only while its real current target is the player (no guessed self-threats); stale/unseen missiles are skipped and Laser PD never burns charge on a missile threatening nobody on our side.
-- **Gun fallback & jamming fixes:** gun auto-switch now recognizes the real `Gun` component, keeps the cached gun station/weapon updated even when already selected, selects the UI target only on target change, and cleans up added MP target-list entries on launch exceptions. Offensive jam pod/Laser output is explicitly stopped when disabled or SAFE.
-- **Stability & performance:** cached 3D HUD strings (no per-frame allocations), throttled the 10 Hz inflight scan, disposed `SALVO_3D_*` HUD clones, clean companion-server stop with Host gate, background/cached telemetry manifest line counts using the real `BepInEx/config/salvo.custom.txt` path, cached resupply component lookups, and removed dead resupply/MWS branches.
-- **Version:** bumped to `1.0.8`.
+**New**
+- **Hide Interface** — a new button in the top menu (also the [7] key) hides all SALVO visuals while the mod keeps working.
+- **Supply markers** — when you are out of ordnance (or only the gun is left), allied supply vehicles are marked with an icon and their remaining stock in percent: green for ammo, amber for fuel.
+- **Out of ammo notice** — a red notice appears in the top bar when your stores run dry.
+
+**Gameplay**
+- **Bombs** — free-fall bombs can now be released wherever the real ballistics reach you: high and fast, in a dive, or lobbed over a ridge. Terrain along the flight path is taken into account.
+- **Hardened targets** — bunkers and shelters are now engaged with bombs instead of being left to the gun.
+- **Missile defense** — interceptors only engage missiles that are actually locked on you, your allies or your buildings; spent or harmless shots are ignored. Laser defense only fires at threats tracked right now.
+- **SAFE ([2])** — now a true master switch: in SAFE no automatic systems run. Fresh installs start ARMED.
+- **Auto-throttle** — works on aircraft again and never touches helicopters.
+- **Gun handling** — the gun station is selected automatically when needed.
+
+**Improved**
+- Neon target brackets are no longer clipped at the edges.
+- Smoother 3D HUD, cleaner state between sorties and many stability fixes.
+
+**Compatibility**
+- Saved settings and your learned pilot profile are carried over unchanged.
+
+**Install**
+Drop `SALVO.dll` into `<Nuclear Option>\BepInEx\plugins\SALVO\SALVO.dll` (BepInEx 5.x, Nuclear Option 0.35.4+).
 
 ## [1.0.0]
 
