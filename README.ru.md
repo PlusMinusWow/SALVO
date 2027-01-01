@@ -11,6 +11,7 @@
 [![Nuclear Option 0.35.4+](https://img.shields.io/badge/Nuclear%20Option-0.35.4%2B-0284c7?style=flat-square)](#установка)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-64748b?style=flat-square)](#установка)
 [![Лицензия: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
+![Сделано с Google Anti-Gravity и OpenCode](https://img.shields.io/badge/%D1%81%D0%B4%D0%B5%D0%BB%D0%B0%D0%BD%D0%BE%20%D1%81-Google%20Anti--Gravity%20%26%20OpenCode-6d28d9?style=flat-square)
 
 **[English](README.md)** · **Русская версия (RU)**
 
