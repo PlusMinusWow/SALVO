@@ -7,7 +7,7 @@
 **Автоматический второй пилот и оператор вооружения (WSO).**
 Ты пилотируешь и маневрируешь. SALVO+ берёт на себя выбор оружия, залпы, ЛТЦ, помехи РЭБ, лазерную ПРО и тактические метки в бою.
 
-[![Версия 1.0.7](https://img.shields.io/badge/Version-1.0.7-16a34a?style=flat-square)](#установка)
+[![Версия 1.0.8](https://img.shields.io/badge/Version-1.0.8-16a34a?style=flat-square)](#установка)
 [![Nuclear Option 0.35.4+](https://img.shields.io/badge/Nuclear%20Option-0.35.4%2B-0284c7?style=flat-square)](#установка)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-64748b?style=flat-square)](#установка)
 [![Лицензия: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
@@ -23,7 +23,7 @@
   <sub>Вид из кабины от первого лица: коллиматорный 3D-HUD и живые 3D-метки целей в бою.</sub>
 </div>
 
-> **Ранний публичный билд.** Версия `v1.0.7` активно дорабатывается по отзывам игроков. Полноценное геймплейное видео-демо уже в планах. Если нашёл баг или есть идея, пиши в [GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues).
+> **Ранний публичный билд.** Версия `v1.0.8` активно дорабатывается по отзывам игроков. Полноценное геймплейное видео-демо уже в планах. Если нашёл баг или есть идея, пиши в [GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues).
 
 ---
 

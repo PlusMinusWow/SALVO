@@ -11,6 +11,7 @@ You fly the aircraft. SALVO+ handles weapon choice, smart salvos, flares, ECM ja
 [![Nuclear Option 0.35.4+](https://img.shields.io/badge/Nuclear%20Option-0.35.4%2B-0284c7?style=flat-square)](#install)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-64748b?style=flat-square)](#install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
+![Made with Google Anti-Gravity & OpenCode](https://img.shields.io/badge/made%20with-Google%20Anti--Gravity%20%26%20OpenCode-6d28d9?style=flat-square)
 
 **English** · **[Русская версия (RU)](README.ru.md)**
 
