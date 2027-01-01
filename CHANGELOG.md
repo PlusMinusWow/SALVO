@@ -26,8 +26,81 @@ SALVO+ v1.0.8 — quality-of-life and fair-play update.
 **Compatibility**
 - Saved settings and your learned pilot profile are carried over unchanged.
 
-**Install**
-Drop `SALVO.dll` into `<Nuclear Option>\BepInEx\plugins\SALVO\SALVO.dll` (BepInEx 5.x, Nuclear Option 0.35.4+).
+## [1.0.7]
+
+Map-overlay stutter fix, glide-bomb cliff clearance, 8-slot nose-focus target markers, and MFD layout polish.
+
+### Fixed
+- **Eliminated `DynamicMap` canvas stutters (`WsoMapOverlay.cs`):** removed per-tick `SetAsLastSibling()` hierarchy churn across pooled resupply map icons, cached the native TMP font once instead of scanning assets per slot, and gated position/layout writes to actual changes.
+- **Glide-bomb cliff & ridge clearance (`WsoFireControl.Scoring.cs`):** lowered trajectory clearance target endpoint from `+120 m` to `+10 m`, removed the synthetic `+420 m` glide loft, added a dedicated terminal 15% cliff check into `target + 6 m`, and stopped blindly releasing when the per-tick raycast budget is hit.
+- **MFD layout fixes (`WsoMfdTabSettings.cs`, `WsoMfdTabOrdnance.cs`, `WsoMfdTabRadar.cs`):** fixed `UiScaleCard` right-column width math, widened Ordnance weapon titles and the Salvo Reset pill for Russian labels, and raised sub-11px radar range-ring labels for crisp 1080p readability.
+
+### Added
+- **8-slot Nose-Focus Target Square (`WsoFireControl.cs`, `WsoHudWorldMarkers.cs`):** looking or flying toward a distant observed enemy displays a compact 8-slot corner/edge bracket showing live WSO status (`SEEN / NEXT / RDY`), hold reason (`FAR / TURN / ROCK / DOCT / NO AMMO / ARMOR`), selected weapon, EW jam status, and distance — using only active cues.
+- **2-page MFD Icon Legend (`WsoMfdOverlays.cs`):** added a visual 8-slot target square diagram page explaining every corner/side slot and hold code in EN + RU (including Plain/Simple labels).
+
+## [1.0.6]
+
+Repository cleanup and documentation alignment.
+
+### Changed
+- **Documentation & repo cleanup:** updated `README.md` to document the `<mod folder>/data/` storage path accurately and removed unused internal HTML prototypes from `docs/prototypes/`.
+
+## [1.0.5]
+
+Self-contained local storage inside the mod's own folder.
+
+### Changed
+- **Mod-local data directory (`SalvoPlugin.GetModDataDir`):** moved default local storage for `WsoAdaptiveLearner`, `WsoFlightRecorder`, `WsoPilotStats`, and `WsoTelemetry` into `<mod folder>/data/` (next to `SALVO.dll`, with fallback to `BepInEx/plugins/SALVO/data/`) instead of writing outside the mod folder.
+
+## [1.0.4]
+
+Helicopter IR-defense fix and cleaner allied resupply visibility in 3D, on the corner minimap, and on the maximized 2D map.
+
+### Fixed
+- **No IR auto-throttle on helicopters & rotorcraft (`WsoDefense.cs`):** automatically detects rotorcraft (`RotorShaft` component + Chicane/Ibis/Tarantula fallback, cached per aircraft) and disables both automatic IR throttle cut and the `THR 0 · IR` HUD cue so collective/lift is never dropped during an IR alert. Auto-flares continue working normally.
+
+### Changed
+- **Compact above-unit allied resupply badges (`WsoCombatHud.cs`, `WsoHudWorldMarkers.cs`):** replaced full target-selection brackets around low-ammo allies with clean borderless icon + `%` tags positioned above each unit (`+24 px`) with `28 px` cluster deduplication so dense formations stay readable.
+- **Minimap & 2D map resupply icons (`WsoMapOverlay.cs`, `SalvoPlugin.cs`):** added native `DynamicMap.i.infoLayer` resupply icons above low-ammo allies on both the corner minimap (compact icon, `14 px` dedup) and the maximized 2D map (icon + `%` / `AMMO` label, `22 px` dedup). Works independently of AA range rings whenever `ShowResupplyMarkers` is enabled.
+
+## [1.0.3]
+
+Full fair-play audit hardening across EW, fire control, gun targeting, MP-client passive mode, and the local MFD companion server.
+
+### Fixed
+- **Strict sensor-only missile threat cache (`WsoEnergyEW.cs`):** replaced the `UnitRegistry.allUnits` enemy-missile scan in `RefreshThreatMissileCache` with strictly observed sources (`ac.GetMissileWarningSystem().knownMissiles` + `hq.trackingDatabase` with `ti.Observed()`), and immediately clears `_selectedLaserTarget` when no longer tracked by HQ or MWS.
+- **Zero stale-track auto-fire (`WsoFireControl.Scoring.cs`):** `CanEngageStaleTrack` now strictly returns `false` so weapons never auto-fire on unobserved tracks using live coordinates.
+- **No hidden enemy ammo inspection (`WsoFireControl.Scoring.cs`):** removed enemy `weaponStations`/`Ammo` polling in `RefreshEmptyEnemyTracking`.
+- **Gun targeting strictly live-tracked (`WsoFireControl.Gun.cs`):** removed the `!(t is Missile)` bypass so gun target selection requires `cand.LiveTracked` for all targets including missiles.
+- **Local-only CORS & Origin gate (`WsoMfdCompanionServer.cs`):** replaced `Access-Control-Allow-Origin: *` with `http://127.0.0.1:7842` and added a `403 Forbidden` gate rejecting any non-local `Origin` header before dispatching requests.
+- **Strict MP-client passive guards (`WsoAdaptiveLearner.cs`, `SalvoPlugin.cs`):** moved `PollAirbaseAndNukeEvents()` and `SaveIfDirty()` behind the `!enabled || localAc == null || localAc.IsClientOnly` guard, guarded `ZONE_SET`/`ZONE_CLEAR` recorder events against MP clients, and cleared `SpottedEnemies` on mission changes and MP-client transitions.
+
+## [1.0.2]
+
+Fair-play tracking compliance, resupply marker accuracy, and dense-battle marker decluttering.
+
+### Fixed
+- **Strict faction-tracked combat heat zones (fair-play fix):** `WsoMapOverlay.ScanHeat` now reads enemy missiles exclusively from `hq.trackingDatabase` with `ti.Observed()` and anchors to the tracked missile itself (removed the `UnitRegistry.allUnits` enemy-missile scan so undetected missiles are never revealed on the map, including on MP clients). Added matching `ti.Observed()` / `IsTargetBeingTracked` guards in `ScanEnemyAA`, `WsoFireControl.Scoring`, `WsoAdvisor`, and `WsoAdaptiveLearner`.
+- **No more fake `0%` ammo resupply markers:** `WsoResupply` now filters strictly to truly rearmable consumable weapon stations (`!energy`, `rearmGround`/`rearmShip`, `Rearmable == true`) instead of counting energy/laser/EW stations with `FullAmmo = 1, Ammo = 0`. On MP clients, uses only the replicated `RearmMissionController.UnitsNeedingRearm` list and shows a clean `AMMO` / `БК` label without fabricated `0%` figures.
+- **No missiles wasted on ejected pilots or own ordnance:** filtered `PilotDismounted` and own/allied missiles out of fire-control target candidates.
+
+### Changed
+- **5-tier dense-marker decluttering & `+N` overflow badge:** prioritizes incoming threats (`Tier 0`, staggered vertically when colliding) > active locks/Laser PD (`Tier 1`, max 8) > EW jam links (`Tier 2`, max 3) > resupply (`Tier 3`, auto-hidden during incoming threats) > observed mini-dots (`Tier 4`, spatially deduplicated). In dense 36 px clusters, secondary brackets collapse cleanly to icon-only, and overflowing sectors show a compact zero-GC `+N` badge.
+
+## [1.0.1]
+
+Kill-Feed visual & clarity update based on player feedback.
+
+### Changed
+- **Compact, centered Kill-Feed:** shifted right of the minimap edge, scaled cleanly (`22px` rows), and vertically centered along one line.
+- **Right-facing transparent weapon silhouettes:** replaced the `->` text arrow with the exact weapon's clean transparent silhouette (mirrored right, bright white contrast; rare modded weapons without an icon fall back cleanly to their short code).
+- **Native icons, two-way kills, upsets & nuke/base events:** switched attacker and target icons to Nuclear Option's built-in unit icons, added destroyed **missile** intercepts (Laser PD, AAM, Gun), two-way player events (including when a bot/SAM shoots down a player), **gold/violet underdog bot upsets** (`David vs Goliath`), and collapsed **nuclear strikes / destroyed airbases** into a single summary row instead of blast spam. Regular bot-vs-bot kills stay in the vanilla feed.
+- **Vanilla game feed toggle (`4. SETTINGS`):** added `GAME FEED: ON/OFF` to cleanly hide Nuclear Option's built-in kill-feed lines without touching chat or mission objectives.
+- **Brighter neon world markers & cluster-safe layout:** boosted all `World*` marker hues (vivid orange `#FFB81A`), fixed SDF reticle glow, and moved marker tags to a 6-slot 2D right-side layout that clears vanilla top/bottom text and collapses dense 5–10 target clusters cleanly.
+- **IR Auto-Throttle fix:** properly handles `PlayerSettings.throttleUseNegative` (`-1..+1` scale) and enforces the cut in `FixedUpdate()` so throttle truly drops to `0%` and restores cleanly afterward.
+- **Honest Assist & Splash-Weapon Attribution:** resolves the true top-damage killer so enemy kills finished by an allied bot after you damaged them appear as soft-cyan `ASSIST` / `АССИСТ` rows (never falsely credited as `GUN` or inflating kills/Combat Streak), while bomb and missile splash kills resolve to the actual detonated weapon silhouette.
+- **Persistent `ARMED` & Upgrade-Safe Settings:** remembers your manual `ARMED / SAFE` (`[2]`) state across sorties and restarts (still safely locked `< 4 m` AGL on the ground and passive on MP clients), reinforces IR auto-throttle in `LateUpdate()` against accidental throttle nudges, and flushes `Config.Save()` cleanly without resetting existing settings or tutorial completion on mod updates.
 
 ## [1.0.0]
 
