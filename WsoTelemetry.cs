@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using BepInEx.Bootstrap;
 using NuclearOption.SavedMission;
 using UnityEngine;
@@ -930,6 +931,22 @@ namespace SALVO
         // manifest itself is rewritten atomically and only when a source actually changed.
         private string _manifestSig = "";
         private float _nextManifestUnscaled;
+        private int _manifestRefreshInFlight;
+
+        private static string ResolveManifestSourcePath(string dir, string name)
+        {
+            if (string.Equals(name, "salvo.custom.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                string cfgDir = null;
+                try { cfgDir = BepInEx.Paths.ConfigPath; } catch { }
+                if (!string.IsNullOrEmpty(cfgDir))
+                {
+                    string cfgPath = Path.Combine(cfgDir, name);
+                    if (File.Exists(cfgPath)) return cfgPath;
+                }
+            }
+            return Path.Combine(dir, name);
+        }
 
         private void RefreshDatasetManifest(string dir)
         {
@@ -943,32 +960,49 @@ namespace SALVO
                     "combat_telemetry.csv", "flight_recorder.csv", "salvo_adaptive_profile.txt",
                     "salvo_pilot_stats.txt", "salvo.custom.txt"
                 };
-                var sb = new StringBuilder(1024);
-                long totalLines = 0;
-                long[] fileLines = new long[names.Length];
+                var paths = new string[names.Length];
+                var sb = new StringBuilder(640);
                 for (int ni = 0; ni < names.Length; ni++)
                 {
                     string name = names[ni];
-                    string path = Path.Combine(dir, name);
+                    string path = ResolveManifestSourcePath(dir, name);
+                    paths[ni] = path;
                     if (!File.Exists(path)) continue;
                     var fi = new FileInfo(path);
-                    string sig = name + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
-                    if (sb.Length == 0) sb.Append(sig);
-                    long lines = CountLinesCapped(path, 200000);
-                    fileLines[ni] = lines;
-                    totalLines += lines;
-                    sb.Append('\n').Append(name).Append('|').Append(fi.Length).Append('|')
-                      .Append(lines).Append('|').Append(fi.LastWriteTimeUtc.ToString("o", CultureInfo.InvariantCulture));
+                    if (sb.Length > 0) sb.Append('\n');
+                    sb.Append(name).Append('|').Append(fi.Length).Append('|').Append(fi.LastWriteTimeUtc.Ticks);
                 }
                 string newSig = sb.ToString();
                 if (newSig == _manifestSig) return;
+                if (Interlocked.CompareExchange(ref _manifestRefreshInFlight, 1, 0) != 0) return;
                 _manifestSig = newSig;
-                string json = BuildManifestJson(dir, names, totalLines, fileLines);
-                string mp = Path.Combine(dir, "dataset_manifest.json");
-                string tmp = mp + ".tmp";
-                File.WriteAllText(tmp, json, Encoding.UTF8);
-                if (File.Exists(mp)) File.Replace(tmp, mp, mp + ".bak");
-                else File.Move(tmp, mp);
+
+                // Line counting + SHA-256 hashing can touch huge CSVs: build the manifest on a
+                // worker thread so telemetry Flush never reads 200k lines on the main thread.
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        long totalLines = 0;
+                        long[] fileLines = new long[names.Length];
+                        for (int ni = 0; ni < names.Length; ni++)
+                        {
+                            string path = paths[ni];
+                            if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
+                            long lines = CountLinesCapped(path, 200000);
+                            fileLines[ni] = lines;
+                            totalLines += lines;
+                        }
+                        string json = BuildManifestJsonFromPaths(names, paths, totalLines, fileLines);
+                        string mp = Path.Combine(dir, "dataset_manifest.json");
+                        string tmp = mp + ".tmp";
+                        File.WriteAllText(tmp, json, Encoding.UTF8);
+                        if (File.Exists(mp)) File.Replace(tmp, mp, mp + ".bak");
+                        else File.Move(tmp, mp);
+                    }
+                    catch { /* manifest is best-effort inventory; never disturb telemetry flush */ }
+                    finally { Interlocked.Exchange(ref _manifestRefreshInFlight, 0); }
+                });
             }
             catch { /* manifest is best-effort inventory; never disturb telemetry flush */ }
         }
@@ -978,9 +1012,25 @@ namespace SALVO
             long n = 0;
             try
             {
-                using (var sr = new StreamReader(path))
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    while (sr.ReadLine() != null) { n++; if (n >= cap) break; }
+                    byte[] buf = new byte[65536];
+                    bool tailHasData = false;
+                    int read;
+                    while ((read = fs.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        for (int i = 0; i < read; i++)
+                        {
+                            if (buf[i] == (byte)'\n')
+                            {
+                                n++;
+                                tailHasData = false;
+                                if (n >= cap) return n;
+                            }
+                            else tailHasData = true;
+                        }
+                    }
+                    if (tailHasData && n < cap) n++;
                 }
             }
             catch { }
@@ -1005,14 +1055,27 @@ namespace SALVO
 
         internal static string BuildManifestJson(string dir, string[] fileNames, long totalLines)
         {
-            long[] fileLines = new long[fileNames != null ? fileNames.Length : 0];
-            if (fileNames != null)
-                for (int i = 0; i < fileNames.Length; i++)
-                    fileLines[i] = CountLinesCapped(Path.Combine(dir, fileNames[i]), 200000);
-            return BuildManifestJson(dir, fileNames, totalLines, fileLines);
+            int count = fileNames != null ? fileNames.Length : 0;
+            string[] paths = new string[count];
+            long[] fileLines = new long[count];
+            for (int i = 0; i < count; i++)
+            {
+                paths[i] = ResolveManifestSourcePath(dir, fileNames[i]);
+                fileLines[i] = CountLinesCapped(paths[i], 200000);
+            }
+            return BuildManifestJsonFromPaths(fileNames, paths, totalLines, fileLines);
         }
 
         internal static string BuildManifestJson(string dir, string[] fileNames, long totalLines, long[] fileLines)
+        {
+            int count = fileNames != null ? fileNames.Length : 0;
+            string[] paths = new string[count];
+            for (int i = 0; i < count; i++)
+                paths[i] = ResolveManifestSourcePath(dir, fileNames[i]);
+            return BuildManifestJsonFromPaths(fileNames, paths, totalLines, fileLines);
+        }
+
+        private static string BuildManifestJsonFromPaths(string[] fileNames, string[] paths, long totalLines, long[] fileLines)
         {
             var sb = new StringBuilder(2048);
             sb.Append("{\n");
@@ -1022,13 +1085,13 @@ namespace SALVO
             sb.Append("  \"total_lines\": ").Append(totalLines).Append(",\n");
             sb.Append("  \"sources\": [\n");
             bool first = true;
-            if (fileNames != null)
+            if (fileNames != null && paths != null)
             {
-                for (int i = 0; i < fileNames.Length; i++)
+                for (int i = 0; i < fileNames.Length && i < paths.Length; i++)
                 {
                     string name = fileNames[i];
-                    string path = Path.Combine(dir, name);
-                    if (!File.Exists(path)) continue;
+                    string path = paths[i];
+                    if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
                     var fi = new FileInfo(path);
                     long lines = (fileLines != null && i < fileLines.Length) ? fileLines[i] : CountLinesCapped(path, 200000);
                     if (!first) sb.Append(",\n");

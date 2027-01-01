@@ -160,9 +160,33 @@ namespace SALVO
                 catch { }
             }
             _heldGunTarget = null;
+            _gunUiSelectedTarget = null;
             _gunTargetAdded = false;
             _gunHoldInList = false;
             _gunHoldOutOfFrontSince = 0f;
+        }
+
+        // Called while the WSO is SAFE: nothing may keep the WINCHESTER badge, gun brackets or
+        // planned-intent markers alive when fire control is not running.
+        public void ClearSafeState(Aircraft ac)
+        {
+            ClearGunHold(ac);
+            if (LastWeapon == _gunWeaponInfo) LastWeapon = null;
+            _gunStation = null;
+            _gunWeaponInfo = null;
+            _gunUiSelectedTarget = null;
+            IsWinchester = false;
+            GunFallbackActive = false;
+            GunAmmoCount = 0;
+            FlightCue = "";
+            FlightCueLevel = 0;
+            FlightCueNearCursor = false;
+            LastStatus = "";
+            PlannedIntent = default;
+            ActiveIntentIcon = WsoIntentIcon.None;
+            NoseFocus = default;
+            _spottedEnemies.Clear();
+            if (_activeEngagements.Count > 0) _activeEngagements.Clear();
         }
 
         // Our own target-list cleanup (laser lock release/prune) must not look like the pilot
@@ -264,7 +288,7 @@ namespace SALVO
             }
 
             WeaponStation curStation = ac.weaponManager != null ? ac.weaponManager.currentWeaponStation : null;
-            bool gunStationActive = curStation != null && curStation.WeaponInfo != null && curStation.WeaponInfo.gun;
+            bool gunStationActive = IsGunStation(curStation);
 
             // Re-scan periodically (not only when nothing is held): a far SAM must not lock the
             // gun out of the close target the pilot is actually flying at.
@@ -421,8 +445,12 @@ namespace SALVO
                             }
                             catch { }
                         }
-                        if (IsWinchester || (_laserLocks.Count == 0 && gunStationActive))
+                        if ((IsWinchester || (_laserLocks.Count == 0 && gunStationActive)) &&
+                            !ReferenceEquals(_gunUiSelectedTarget, _heldGunTarget))
+                        {
                             SelectGunTargetInGameUi(_heldGunTarget);
+                            _gunUiSelectedTarget = _heldGunTarget;
+                        }
                         bool lowValue = IsLowValueTarget(best, GetTargetCategory(best));
                         SalvoPlugin.Logger.LogInfo("[SALVO] winchester gun target held: " + (best.unitName ?? "?") + (lowValue ? " (ignore)" : ""));
                     }
@@ -449,8 +477,13 @@ namespace SALVO
 
             // Keep the native CombatHUD selection aligned with the held gun target: always at
             // winchester; with missiles on board only while the pilot is on a gun station.
-            if (_heldGunTarget != null && (IsWinchester || (_laserLocks.Count == 0 && gunStationActive)))
+            // Only pushed when the held target changes (SelectUnit every tick was needless).
+            if (_heldGunTarget != null && (IsWinchester || (_laserLocks.Count == 0 && gunStationActive)) &&
+                !ReferenceEquals(_gunUiSelectedTarget, _heldGunTarget))
+            {
                 SelectGunTargetInGameUi(_heldGunTarget);
+                _gunUiSelectedTarget = _heldGunTarget;
+            }
 
             // Keep the active station on a gun that can actually engage the held target: switch
             // once on entry, again when the current gun runs dry, and when the target needs the
@@ -478,8 +511,13 @@ namespace SALVO
                     closeGunIntercept = true;
             }
 
-            if ((IsWinchester || closeGunIntercept) && desiredGun != null && !ReferenceEquals(_gunStation, desiredGun))
+            if ((IsWinchester || closeGunIntercept) && desiredGun != null)
             {
+                // Compare against the REAL current station: a cached _gunStation equal to desiredGun
+                // (e.g. from earlier in the sortie) must not prevent re-selecting the gun after the
+                // pilot switched to a bomb/missile station.
+                // Keep the cached station/weapon current even when already active (the cache is
+                // read by the HUD/gun logic between switches).
                 _gunStation = desiredGun;
                 _gunWeaponInfo = desiredGun.WeaponInfo;
                 var cur = ac.weaponManager != null ? ac.weaponManager.currentWeaponStation : null;
@@ -489,7 +527,11 @@ namespace SALVO
                     {
                         ac.SetActiveStation(desiredGun.Number);
                         try { if (CombatHUD.i != null) CombatHUD.i.ShowWeaponStation(desiredGun); } catch { }
-                        if (_heldGunTarget != null) SelectGunTargetInGameUi(_heldGunTarget);
+                        if (_heldGunTarget != null && !ReferenceEquals(_gunUiSelectedTarget, _heldGunTarget))
+                        {
+                            SelectGunTargetInGameUi(_heldGunTarget);
+                            _gunUiSelectedTarget = _heldGunTarget;
+                        }
                         SalvoPlugin.Logger.LogInfo("[SALVO] gun auto-switch -> station " + desiredGun.Number + " " + (desiredGun.WeaponInfo != null ? desiredGun.WeaponInfo.weaponName : "?"));
                     }
                     catch (Exception e)
@@ -570,6 +612,7 @@ namespace SALVO
             {
                 _heldGunTarget = best;
                 SelectGunTargetInGameUi(best);
+                _gunUiSelectedTarget = best;
             }
         }
 

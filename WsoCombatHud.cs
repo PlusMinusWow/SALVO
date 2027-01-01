@@ -194,6 +194,14 @@ namespace SALVO
             return arr;
         }
 
+        // User "HIDE INTERFACE" master visual switch: every SALVO HUD element (chrome, world markers,
+        // native 3D HUD strip) is hidden while the mod logic keeps running untouched.
+        public bool InterfaceHidden;
+
+        // The weapon-radius ring drawn over the aircraft nose was unclear and flickered; kept in code
+        // but switched off until it only shows a truly active capture radius.
+        private const bool CursorRadiusRingEnabled = false;
+
         private GameObject _worldOverlayRoot;
         private RectTransform _worldOverlayRt;
         private readonly LockBracketSlot[] _brackets = new LockBracketSlot[BracketPoolSize];
@@ -222,6 +230,7 @@ namespace SALVO
             public Image Icon;
             public TextMeshProUGUI Label;
             public string LastText;
+            public Color LastColor;
         }
         private const int ResupplyTagPoolSize = 12;
         private readonly ResupplyTagSlot[] _resupplyTags = new ResupplyTagSlot[ResupplyTagPoolSize];
@@ -520,6 +529,12 @@ namespace SALVO
 
         private static Sprite _thinRingSprite;
 
+        public void Dispose()
+        {
+            try { _physicalHud.Dispose(); } catch { }
+            _built = false;
+        }
+
         private static void ApplyHudWidgetScale(GameObject go)
         {
             if (go == null) return;
@@ -581,6 +596,47 @@ namespace SALVO
             }
         }
 
+        private void HideUserInterface()
+        {
+            _physicalHud.HideAll();
+            SetActiveSafe(_worldOverlayRoot, false);
+            SetActiveSafe(_noseFocusRoot, false);
+            SetActiveSafe(_plannedRoot, false);
+            SetActiveSafe(_zoneRoot, false);
+            SetActiveSafe(_menuButton, false);
+            SetActiveSafe(_flankLeftRoot, false);
+            SetActiveSafe(_flankRightRoot, false);
+            SetActiveSafe(_hudBar, false);
+            SetActiveSafe(_flightCue, false);
+            SetActiveSafe(_cursorRadiusRoot, false);
+            SetActiveSafe(_winchBadge, false);
+            SetActiveSafe(_calloutRoot, false);
+            SetActiveSafe(_miniStatsRoot, false);
+            SetActiveSafe(_wheelRoot, false);
+            SetActiveSafe(_notchObj, false);
+            SetActiveSafe(_threatBanner, false);
+            SetActiveSafe(_edgePulseRoot, false);
+            SetActiveSafe(_streakRoot, false);
+            SetActiveSafe(_feedRoot, false);
+            _calloutActive = false;
+            _calloutPriority = int.MaxValue;
+            _calloutTimer = 0f;
+            _wheelAlpha = 0f;
+            _hudCacheValid = false;
+            _cueCacheValid = false;
+            _wheelCacheValid = false;
+            _threatCacheValid = false;
+            _flankLeftValid = false;
+            _flankRightValid = false;
+            _lastMiniStatsText = null;
+            _lastMiniStatsColor = default;
+        }
+
+        private static void SetActiveSafe(GameObject go, bool active)
+        {
+            if (go != null && go.activeSelf != active) go.SetActive(active);
+        }
+
         public void UpdateVisuals(
             Aircraft ac,
             bool armed,
@@ -608,6 +664,12 @@ namespace SALVO
 
             _lastRu = ru;
             RetryFontIfNeeded();
+
+            if (InterfaceHidden)
+            {
+                HideUserInterface();
+                return;
+            }
 
             if (_previewMode)
             {
@@ -1042,7 +1104,10 @@ namespace SALVO
                 rt.anchorMin = new Vector2(0.5f, 0.5f);
                 rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.pivot = new Vector2(0f, 1f);
-                rt.anchoredPosition = new Vector2(rx[i], ry[i]);
+                // The bracket sprite now carries a 20% bloom-safe inset; push the quad outward
+                // by that inset so the visible L corner stays exactly on the bracket span.
+                float inset = armSize * 0.20f;
+                rt.anchoredPosition = new Vector2(rx[i] + Mathf.Sign(rx[i]) * inset, ry[i] + Mathf.Sign(ry[i]) * inset);
                 rt.sizeDelta = new Vector2(armSize, armSize);
                 rt.localRotation = Quaternion.Euler(0f, 0f, rots[i]);
                 corners[i] = img;
@@ -1107,8 +1172,10 @@ namespace SALVO
                 case CalloutKind.LowPower:
                     return WsoTheme.WorldViolet;
                 case CalloutKind.Launch:
-                case CalloutKind.Winchester:
                     return WsoTheme.WorldAmber;
+                case CalloutKind.Winchester:
+                    // Out-of-ammo notice is red so it reads as an alarm over the pilot's own labels.
+                    return WsoTheme.WorldCrimson;
                 case CalloutKind.ThreatEvaded:
                 case CalloutKind.Rearmed:
                     return WsoTheme.WorldBlue;

@@ -5,13 +5,14 @@
     <AssemblyName>SALVO</AssemblyName>
     <Product>SALVO+</Product>
     <Authors>PlusMinus</Authors>
-    <Version>1.0.7</Version>
+    <Version>1.0.8</Version>
     <Description>Back-seat Weapon Systems Officer mod for Nuclear Option: smart salvos, EW jamming, Laser PD, adaptive learning, and a live MFD console.</Description>
     <RepositoryUrl>https://github.com/PlusMinusWow/SALVO</RepositoryUrl>
     <PackageProjectUrl>https://github.com/PlusMinusWow/SALVO</PackageProjectUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Copyright>Copyright (c) 2026 PlusMinus</Copyright>
     <LangVersion>latest</LangVersion>
+    <DefineConstants Condition="'$(SalvoDiag)' == 'true'">$(DefineConstants);SALVO_DIAG</DefineConstants>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
@@ -75,6 +76,17 @@
     </Reference>
     <Reference Include="Rewired_Core">
       <HintPath>$(GameManaged)\Rewired_Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SalvoDiag)' != 'true'">
+    <Compile Remove="WsoDiagnostics.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SalvoDiag)' == 'true'">
+    <Reference Include="UnityEngine.ScreenCaptureModule">
+      <HintPath>$(GameManaged)\UnityEngine.ScreenCaptureModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

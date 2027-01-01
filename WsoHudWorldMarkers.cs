@@ -78,6 +78,12 @@ namespace SALVO
         private void UpdateCursorRadiusRing(bool show, Aircraft ac, WsoFireControl fc)
         {
             if (_cursorRadiusRoot == null) return;
+            if (!CursorRadiusRingEnabled)
+            {
+                if (_cursorRadiusRoot.activeSelf) _cursorRadiusRoot.SetActive(false);
+                _cursorRingPx = -1;
+                return;
+            }
             bool on = show && ac != null && fc != null && fc.ActiveTargetDistKm > 0.05f &&
                       fc.ActiveWeaponMaxKm > 0.05f && !fc.IsWinchester;
             if (!on)
@@ -699,7 +705,16 @@ namespace SALVO
                     if (crowded) continue;
 
                     string rLabel;
-                    if (info.AmmoPercent < 0f)
+                    if (info.SupplyKind != 0)
+                    {
+                        // Allied supply vehicle: icon + very short ammo-stock percent (БК 78% / AMMO 78%);
+                        // fuel-only vehicle has no ammo stock -> short "ТОПЛ" / "FUEL".
+                        if (info.AmmoPercent >= 0f)
+                            rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
+                        else
+                            rLabel = ru ? "\u0422\u041E\u041F\u041B" : "FUEL";
+                    }
+                    else if (info.AmmoPercent < 0f)
                         rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[101];
                     else
                         rLabel = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
@@ -708,11 +723,65 @@ namespace SALVO
                     if (slot.Root == null) continue;
                     if (!slot.Root.activeSelf) slot.Root.SetActive(true);
                     slot.Rt.anchoredPosition = tagPt;
+                    // Color coding: blue = ally needs supply, green = can rearm me, amber = fuel provider.
+                    Color rCol = info.SupplyKind == 0 ? WsoTheme.WorldBlue
+                        : (info.SupplyKind == 1 ? WsoTheme.WorldAmber : WsoTheme.WorldPhosphor);
+                    if (slot.LastColor != rCol)
+                    {
+                        slot.LastColor = rCol;
+                        slot.Label.color = rCol;
+                        if (slot.Icon != null) slot.Icon.color = rCol;
+                    }
                     if (slot.LastText != rLabel)
                     {
                         slot.Label.text = rLabel;
                         slot.LastText = rLabel;
                     }
+                    resupplyUsed++;
+                }
+            }
+            if (!combatSuppressResupply && showResupply && resupply != null && resupply.Providers != null && resupply.Providers.Count > 0)
+            {
+                int provCap = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, ResupplyTagPoolSize);
+                for (int i = 0; i < resupply.Providers.Count && resupplyUsed < provCap; i++)
+                {
+                    var prov = resupply.Providers[i];
+                    if (prov.Unit == null || prov.Unit.disabled) continue;
+                    if (!TryProjectToCanvas(cam, prov.Unit.transform.position, sw, sh, out Vector2 pPt)) continue;
+                    Vector2 pTag = pPt + new Vector2(0f, 24f);
+                    bool crowded = false;
+                    for (int r = 0; r < _reqCount; r++)
+                    {
+                        if ((_markerReqs[r].Pt - pTag).sqrMagnitude < 22f * 22f)
+                        {
+                            crowded = true;
+                            break;
+                        }
+                    }
+                    if (!crowded)
+                    {
+                        for (int k = 0; k < resupplyUsed; k++)
+                        {
+                            if ((_resupplyTags[k].Rt.anchoredPosition - pTag).sqrMagnitude < 28f * 28f)
+                            {
+                                crowded = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (crowded) continue;
+                    string pLbl;
+                    if (prov.AmmoPercent >= 0f)
+                        pLbl = (ru ? RuAmmoTagStrings : EnAmmoTagStrings)[Mathf.Clamp(Mathf.RoundToInt(prov.AmmoPercent * 100f), 0, 100)];
+                    else
+                        pLbl = (prov.SupplyKind & 2) != 0 ? (ru ? "БК" : "AMMO") : (ru ? "ТОПЛ" : "FUEL");
+                    ref var pslot = ref _resupplyTags[resupplyUsed];
+                    if (pslot.Root == null) continue;
+                    if (!pslot.Root.activeSelf) pslot.Root.SetActive(true);
+                    pslot.Rt.anchoredPosition = pTag;
+                    Color pCol = (prov.SupplyKind & 2) != 0 ? WsoTheme.WorldPhosphor : WsoTheme.WorldAmber;
+                    if (pslot.LastColor != pCol) { pslot.LastColor = pCol; pslot.Label.color = pCol; if (pslot.Icon != null) pslot.Icon.color = pCol; }
+                    if (pslot.LastText != pLbl) { pslot.Label.text = pLbl; pslot.LastText = pLbl; }
                     resupplyUsed++;
                 }
             }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using BepInEx;
@@ -13,7 +13,7 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.7";
+        public const string PluginVersion = "1.0.8";
 
         internal static new ManualLogSource Logger;
 
@@ -37,6 +37,7 @@ namespace SALVO
 
         private ConfigEntry<bool>             _enabled;
         private ConfigEntry<bool>             _wsoArmed;
+        private ConfigEntry<bool>             _allowMpClientActive;
         private ConfigEntry<Language>         _language;
         private ConfigEntry<Doctrine>         _doctrine;
         private ConfigEntry<string>           _activePreset;
@@ -74,6 +75,7 @@ namespace SALVO
         private ConfigEntry<int>              _mfdScale;
         private ConfigEntry<bool>             _tutorialCompleted;
         private ConfigEntry<bool>             _showPanel;
+        private ConfigEntry<bool>             _hideHud;
         private ConfigEntry<bool>             _showSortieStats;
         private ConfigEntry<bool>             _hudEffects;
         private ConfigEntry<bool>             _audioEnabled;
@@ -89,6 +91,7 @@ namespace SALVO
         private ConfigEntry<KeyboardShortcut> _cycleKey;
         private ConfigEntry<KeyboardShortcut> _zoneKey;
         private ConfigEntry<KeyboardShortcut> _editorKey;
+        private ConfigEntry<KeyboardShortcut> _hideHudKey;
 
         private WsoDoctrineStore _store;
         private WsoFireControl _fireControl;
@@ -103,6 +106,9 @@ namespace SALVO
         private WsoPilotStats _pilotStats;
         private WsoNativeUI _nativeUi;
         private WsoMfdCompanionServer _companion;
+#if SALVO_DIAG
+        private readonly WsoDiagnostics _diag = new WsoDiagnostics();
+#endif
 
         private Aircraft _local;
         private bool _armed;
@@ -143,7 +149,8 @@ namespace SALVO
             Logger = base.Logger;
 
             _enabled            = Config.Bind("General", "Enabled", true, "Master switch.");
-            _wsoArmed           = Config.Bind("General", "WsoArmed", false, "Remember WSO ARMED / SAFE state across sorties and game restarts (still stays safe on the ground < 4 m AGL and passive in MP client mode).");
+            _wsoArmed           = Config.Bind("General", "WsoArmed", true, "Remember WSO ARMED / SAFE state across sorties and game restarts (still stays safe on the ground < 4 m AGL and passive in MP client mode).");
+            _allowMpClientActive = Config.Bind("Multiplayer", "AllowClientActiveMode", false, "F1-only option: allow active WSO automation (fire control, flares, jammer, auto-throttle, Laser PD) when joined as a multiplayer client. Disabled by default (passive read-only). Note: JammingPod.FixedUpdate is server-side in base Nuclear Option.");
             _armed              = _wsoArmed.Value;
             _language           = Config.Bind("General", "Language", Language.English, "Overlay language. English is default; Russian available.");
             _doctrine           = Config.Bind("General", "Doctrine", Doctrine.AirFirst, "Active targeting doctrine.");
@@ -151,6 +158,7 @@ namespace SALVO
             _engageRange        = Config.Bind("General", "EngageRange", 300000f, new ConfigDescription("Maximum target engagement range (metres).", new AcceptableValueRange<float>(1000f, 500000f)));
             _thinkInterval      = Config.Bind("General", "ThinkInterval", 0.35f, new ConfigDescription("Seconds between fire-control evaluations.", new AcceptableValueRange<float>(0.1f, 2f)));
             _showPanel          = Config.Bind("General", "ShowPanel", true, "Show compact tactical HUD strip.");
+            _hideHud            = Config.Bind("General", "HideHud", false, "Hide the entire SALVO interface (all HUD visuals). Mod logic keeps running; same as HIDE INTERFACE in the MFD top menu.");
             _showSortieStats    = Config.Bind("General", "ShowSortieStats", true, "Show compact live sortie kills & Pk% strip near the pilot HUD.");
             _mfdExportEnabled   = Config.Bind("General", "MfdExportEnabled", false, "Enable opt-in localhost-only (127.0.0.1:7842) 2nd-screen / hardware MFD web mirror.");
             _hudEffects         = Config.Bind("General", "HudEffects", true, "Enable alive cockpit animations, radar sweep, 3D lock snap-in & launch pulses.");
@@ -206,6 +214,7 @@ namespace SALVO
             _cycleKey           = Config.Bind("Keys", "NextDoctrineKey", new KeyboardShortcut(KeyCode.Alpha4), "Cycle doctrine.");
             _zoneKey            = Config.Bind("Keys", "PriorityZoneKey", new KeyboardShortcut(KeyCode.Alpha5), "Set Priority Zone at map cursor / look point; Shift+5 clears.");
             _editorKey          = Config.Bind("Keys", "EditorKey", new KeyboardShortcut(KeyCode.Alpha6), $"Open / close {WsoTheme.BrandName} Tactical MFD.");
+            _hideHudKey         = Config.Bind("Keys", "HideHudKey", new KeyboardShortcut(KeyCode.Alpha7), "Hide / show the whole SALVO interface.");
 
             // Old 60 km default silently blocked 100-300 km weapons; migrate it once.
             if (Mathf.Abs(_engageRange.Value - 60000f) < 0.5f)
@@ -249,7 +258,7 @@ namespace SALVO
                     OnOpenEditor = OpenEditor,
                     OnCloseEditor = CloseEditor,
                     GetAircraft = () => _local,
-                    GetIsMpClient = () => _local != null && _local.IsClientOnly,
+                    GetIsMpClient = () => IsMpPassive(_local),
                     GetDoctrine = () => _doctrine.Value,
                     SetDoctrine = d => { _doctrine.Value = d; _activePreset.Value = d.ToString(); },
                     GetActivePreset = () => _activePreset.Value,
@@ -287,6 +296,8 @@ namespace SALVO
                     GetAutoJamPod = () => _autoJamPod.Value,
                     SetAutoJamPod = v => _autoJamPod.Value = v,
                     GetEnergyEw = () => _energyEw,
+                    GetHideHud = () => _hideHud.Value,
+                    SetHideHud = v => { _hideHud.Value = v; try { Config.Save(); } catch { } },
                     GetShowNotch = () => _showNotchArrow.Value,
                     SetShowNotch = v => _showNotchArrow.Value = v,
                     GetShowResupply = () => _showResupply.Value,
@@ -389,15 +400,18 @@ namespace SALVO
             }
         }
 
+        private bool IsMpPassive(Aircraft ac) =>
+            ac != null && ac.IsClientOnly && (_allowMpClientActive == null || !_allowMpClientActive.Value);
+
         private void FixedUpdate()
         {
-            if (_enabled != null && _enabled.Value && _local != null && !_local.disabled && !_local.IsClientOnly)
+            if (_enabled != null && _enabled.Value && _armed && _local != null && !_local.disabled && !IsMpPassive(_local))
                 _defense?.EnforceAutoThrottle(_local);
         }
 
         private void LateUpdate()
         {
-            if (_enabled != null && _enabled.Value && _local != null && !_local.disabled && !_local.IsClientOnly)
+            if (_enabled != null && _enabled.Value && _armed && _local != null && !_local.disabled && !IsMpPassive(_local))
                 _defense?.EnforceAutoThrottle(_local);
         }
 
@@ -455,6 +469,7 @@ namespace SALVO
                 _defense?.Reset();
                 _energyEw?.Reset();
                 _resupply?.UnitsNeedingSupply.Clear();
+                _resupply?.Providers.Clear();
                 _mapOverlay?.Update(null, false);
                 WsoUiEvents.Clear();
                 if (_advisor != null) _advisor.Snapshot = default;
@@ -463,7 +478,7 @@ namespace SALVO
                 if (!_disabledUiCleared)
                 {
                     _disabledUiCleared = true;
-                    _fireControl?.ClearPlannedIntent();
+                    _fireControl?.ClearSafeState(null);
                     _nativeUi?.UpdateVisuals(null, false, _doctrine.Value, _fireControl, _defense, _store, 0, false, false, false, _doctrine.Value, false, _language.Value == Language.Russian, false);
                 }
                 return;
@@ -472,6 +487,8 @@ namespace SALVO
 
             Aircraft rawAc = null;
             bool isMpClient = false;
+            bool isMpClientRaw = false;
+            bool rawAcIsMpClient = false;
             try
             {
             if (!_keyMapLogged && Time.time > _nextKeyCheck)
@@ -489,7 +506,7 @@ namespace SALVO
             rawAc = (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null) ? ac : null;
             Aircraft prevLocal = _local;
             _local = (rawAc != null && !rawAc.disabled) ? rawAc : null;
-            if (rawAc != null && rawAc.disabled && !rawAc.IsClientOnly && !_editorOpen && Time.time >= _nextCrippledGunCheck)
+            if (rawAc != null && rawAc.disabled && !IsMpPassive(rawAc) && !_editorOpen && Time.time >= _nextCrippledGunCheck)
             {
                 _nextCrippledGunCheck = Time.time + 0.25f;
                 _fireControl?.UpdateCrippledGunAssist(rawAc, _language.Value == Language.Russian);
@@ -508,7 +525,9 @@ namespace SALVO
                 _fireControl?.ClearPriorityZone();
                 _fireControl?.ClearSpottedEnemies();
             }
-            isMpClient = _local != null && _local.IsClientOnly;
+            isMpClientRaw = _local != null && _local.IsClientOnly;
+            rawAcIsMpClient = rawAc != null && rawAc.IsClientOnly;
+            isMpClient = IsMpPassive(_local);
             if (isMpClient)
             {
                 _armed = false;
@@ -539,9 +558,15 @@ namespace SALVO
                 ToggleWsoArmed();
             }
 
-            // A disarmed WSO must not leave a stale planned-target diamond on screen
-            // (Think stops running when not armed, so nothing else would clear it).
-            if (!_armed) _fireControl?.ClearPlannedIntent();
+            if (!_editorOpen && !inputFocused && _hideHudKey.Value.IsDown())
+            {
+                _hideHud.Value = !_hideHud.Value;
+                try { Config.Save(); } catch { }
+            }
+
+            // A disarmed WSO must not leave stale planned-target, WINCHESTER or gun-hold markers
+            // on screen (Think stops running when not armed, so nothing else would clear them).
+            if (!_armed) _fireControl?.ClearSafeState(_local);
 
             if (!_editorOpen && flightKeysAllowed && _cycleKey.Value.IsDown() && _store != null)
             {
@@ -641,11 +666,12 @@ namespace SALVO
                 if (_local == null)
                 {
                     if (rawAc != null && rawAc.disabled)
-                        _defense?.FlushDisabledAircraft(rawAc, _adaptiveLearning.Value ? _learner : null);
-                    _flightRecorder?.Sample(isMpClient ? null : _local, _fireControl, _defense, _energyEw, _armed);
+                        _defense?.FlushDisabledAircraft(rawAc, (!rawAcIsMpClient && _adaptiveLearning.Value) ? _learner : null);
+                    _flightRecorder?.Sample(isMpClientRaw ? null : _local, _fireControl, _defense, _energyEw, _armed);
                     _defense?.Reset();
                     _energyEw?.Reset();
                     _resupply?.UnitsNeedingSupply.Clear();
+                    _resupply?.Providers.Clear();
                     _mapOverlay?.Update(null, false);
                     WsoUiEvents.Clear();
                     if (_advisor != null) _advisor.Snapshot = default;
@@ -661,29 +687,32 @@ namespace SALVO
                     float ewChargeKJ = _energyEw != null ? _energyEw.ChargeKJ : 0f;
                     bool ewNotched = _defense != null && _defense.Notch.Active && _defense.Notch.IsNotched;
                     bool reserveForLaser = _energyEw != null && _energyEw.HasLaser && (_energyEw.LaserActive || _energyEw.LaserCriticalBusy) && !ewNotched;
-                    _defense?.Update(_local, !isMpClient && _autoFlares.Value, !isMpClient && _autoJammer.Value, _showNotchArrow.Value, ewCharge01, ewChargeKJ, reserveForLaser, _adaptiveLearning.Value ? _learner : null, _flareProfile.Value, _ecmWindowProfile.Value, _autoThrottleIr.Value);
-                    _flightRecorder?.Sample(isMpClient ? null : _local, _fireControl, _defense, _energyEw, _armed);
-                    _energyEw?.Update(_local, _defense, _learner, !isMpClient && _autoLaserPd.Value, !isMpClient && _autoJamPod.Value, _laserPriority.Value, _laserOffensiveBurn.Value, _jamPodScope.Value);
+                    _defense?.Update(_local, _armed && !isMpClient && _autoFlares.Value, _armed && !isMpClient && _autoJammer.Value, _showNotchArrow.Value, ewCharge01, ewChargeKJ, reserveForLaser, (!isMpClientRaw && _adaptiveLearning.Value) ? _learner : null, _flareProfile.Value, _ecmWindowProfile.Value, _armed && _autoThrottleIr.Value, _allowMpClientActive != null && _allowMpClientActive.Value);
+                    _flightRecorder?.Sample(isMpClientRaw ? null : _local, _fireControl, _defense, _energyEw, _armed);
+                    // Laser.FixedUpdate and JammingPod.FixedUpdate are server-authoritative in Nuclear Option:
+                    // keep them off on MP clients so we never drain capacitor without dealing damage.
+                    _energyEw?.Update(_local, _defense, isMpClientRaw ? null : _learner, _armed && !isMpClientRaw && _autoLaserPd.Value, _armed && !isMpClientRaw && _autoJamPod.Value, _laserPriority.Value, _laserOffensiveBurn.Value, _jamPodScope.Value);
                     _resupply?.Update(_local, _showResupply.Value, _resupplyThreshold.Value);
-                    _mapOverlay?.Update(_local, _showMapAaRings.Value, _aaRingsMode.Value, _resupply, _showResupply.Value, _language.Value == Language.Russian);
+                    UpdateMapOverlay();
                     PushZoneToMapOverlay();
                     _advisor?.Update(_local, _resupply);
                     _fireControl?.RefreshEngagementsOverlay(_local);
                 }
                 else if (DynamicMap.mapMaximized)
                 {
-                    _mapOverlay?.Update(_local, _showMapAaRings.Value, _aaRingsMode.Value, _resupply, _showResupply.Value, _language.Value == Language.Russian);
+                    UpdateMapOverlay();
                     PushZoneToMapOverlay();
                 }
             }
             catch (Exception ex) { LogUpdateErrorOnce("DefenseEW", ex); }
 
             // Native global combat telemetry, online adaptive self-learner & persistent pilot stats
+            // Strictly disabled on MP clients because Unit.damageCredit is server-only (always empty on clients).
             try
             {
-                _telemetry?.Update(isMpClient ? null : _local, !isMpClient && _recordTelemetry.Value);
-                _learner?.Update(isMpClient ? null : _local, _mapOverlay, !isMpClient && _adaptiveLearning.Value);
-                _pilotStats?.Update(isMpClient ? null : rawAc, _defense);
+                _telemetry?.Update(isMpClientRaw ? null : _local, !isMpClientRaw && _recordTelemetry.Value);
+                _learner?.Update(isMpClientRaw ? null : _local, _mapOverlay, !isMpClientRaw && _adaptiveLearning.Value);
+                _pilotStats?.Update(rawAcIsMpClient ? null : rawAc, _defense);
             }
             catch (Exception ex) { LogUpdateErrorOnce("TelemetryStats", ex); }
 
@@ -717,6 +746,11 @@ namespace SALVO
             // Update 100% Native Unity uGUI HUD, Notch Arrow, Radial Wheel & MFD Console
             try
             {
+#if SALVO_DIAG
+                _diag.Tick(_nativeUi, OpenEditor, CloseEditor);
+#endif
+                if (_hideHud.Value) WsoUiEvents.Clear();
+                _mapOverlay?.SetVisualHidden(_hideHud.Value);
                 _nativeUi?.UpdateVisuals(
                     _local,
                     _armed,
@@ -749,7 +783,7 @@ namespace SALVO
                     _store,
                     _defense,
                     _mapOverlay,
-                    _adaptiveLearning.Value ? _learner : null,
+                    (!isMpClientRaw && _adaptiveLearning.Value) ? _learner : null,
                     _doctrine.Value,
                     _activePreset.Value,
                     _engageRange.Value,
@@ -816,6 +850,15 @@ namespace SALVO
 
         // Visible confirmation of the zone radius (the HUD beacon shows it too, but a callout
         // makes the placement/unplacement obvious the moment the key is pressed).
+        // Keep scanning/Bubbles alive even when the HUD is hidden; only the visuals are suppressed.
+        private void UpdateMapOverlay()
+        {
+            if (_mapOverlay == null) return;
+            bool hidden = _hideHud.Value;
+            _mapOverlay.SetVisualHidden(hidden);
+            _mapOverlay.Update(_local, !hidden && _showMapAaRings.Value, _aaRingsMode.Value, _resupply, !hidden && _showResupply.Value, _language.Value == Language.Russian);
+        }
+
         // Priority zone shown on the map plane (radius ring), fed from the fire-control state.
         private void PushZoneToMapOverlay()
         {
@@ -841,7 +884,7 @@ namespace SALVO
 
         private void ToggleWsoArmed()
         {
-            if (_local != null && _local.IsClientOnly)
+            if (IsMpPassive(_local))
             {
                 _armed = false;
                 Logger.LogInfo($"[{WsoTheme.BrandName}] MP client passive mode - arm blocked.");
@@ -849,7 +892,8 @@ namespace SALVO
                     "MP CLIENT // PASSIVE ONLY",
                     "MP-\u041A\u041B\u0418\u0415\u041D\u0422 // \u0422\u041E\u041B\u042C\u041A\u041E \u041F\u0420\u041E\u0421\u041C\u041E\u0422\u0420",
                     "ACTIVE WSO REQUIRES HOST OR SP",
-                    "\u0410\u041A\u0422\u0418\u0412\u041D\u042B\u0419 WSO \u0422\u041E\u041B\u042C\u041A\u041E \u0414\u041B\u042F \u0425\u041E\u0421\u0422\u0410/SP");
+                    "\u0410\u041A\u0422\u0418\u0412\u041D\u042B\u0419 WSO \u0422\u041E\u041B\u042C\u041A\u041E \u0414\u041B\u042F \u0425\u041E\u0421\u0422\u0410/SP",
+                    stateAudio: 1);
                 return;
             }
             _armed = !_armed;
@@ -857,9 +901,9 @@ namespace SALVO
             try { Config.Save(); } catch { }
             Logger.LogInfo($"[{WsoTheme.BrandName}] {(_armed ? "ARMED" : "SAFE")}");
             if (_armed)
-                WsoUiEvents.Push(CalloutKind.State, $"{WsoTheme.HudCallsign} ONLINE // WEAPONS FREE", $"{WsoTheme.HudCallsign} АКТИВЕН // ОГОНЬ РАЗРЕШЕН", "AUTO-ENGAGE ENABLED", "АВТОПУСК ВКЛЮЧЕН");
+                WsoUiEvents.Push(CalloutKind.State, $"{WsoTheme.HudCallsign} ONLINE // WEAPONS FREE", $"{WsoTheme.HudCallsign} АКТИВЕН // ОГОНЬ РАЗРЕШЕН", "AUTO-ENGAGE ENABLED", "АВТОПУСК ВКЛЮЧЕН", stateAudio: 2);
             else
-                WsoUiEvents.Push(CalloutKind.State, $"{WsoTheme.HudCallsign} SAFE", $"{WsoTheme.HudCallsign} ВЫКЛ", "WEAPONS ON STANDBY", "ОРУЖИЕ В РЕЖИМЕ ОЖИДАНИЯ");
+                WsoUiEvents.Push(CalloutKind.State, $"{WsoTheme.HudCallsign} SAFE", $"{WsoTheme.HudCallsign} ВЫКЛ", "WEAPONS ON STANDBY", "ОРУЖИЕ В РЕЖИМЕ ОЖИДАНИЯ", stateAudio: 3);
         }
 
         private void OpenEditor()
@@ -883,7 +927,7 @@ namespace SALVO
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             _mfdLastAc = _local;
-            _mfdLastMpClient = _local != null && _local.IsClientOnly;
+            _mfdLastMpClient = IsMpPassive(_local);
             _mfdLastLang = _language.Value;
             _mfdLastAccent = _accentPreset.Value;
             _mfdLastPlainLabels = _plainLabels.Value;
@@ -941,6 +985,7 @@ namespace SALVO
             CheckOne("NextDoctrineKey", _cycleKey.Value);
             CheckOne("PriorityZoneKey", _zoneKey.Value);
             CheckOne("EditorKey", _editorKey.Value);
+            CheckOne("HideHudKey", _hideHudKey.Value);
         }
 
         private void CheckOne(string name, KeyboardShortcut sc)

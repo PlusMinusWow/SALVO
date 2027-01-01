@@ -434,7 +434,12 @@ namespace SALVO
                 return dist >= 50f && dist <= cap;
             }
 
-            if (dist < minM || dist > maxM) return false;
+            if (dist < minM || dist > maxM)
+            {
+                // Plain free-fall bombs: the real ballistic envelope (CCIP check below) decides,
+                // not a preset slider radius. Any position where physics reaches is allowed.
+                if (!(info != null && info.bomb && !info.glideBomb)) return false;
+            }
 
             float acAltAsl = ac.GlobalPosition().y;
             float tgtAltAsl = target.GlobalPosition().y;
@@ -588,9 +593,10 @@ namespace SALVO
                 }
                 else
                 {
-                    // Unguided dispensers / free-fall clusters: tight ballistic impact tolerance.
-                    // The old 180..650 m window accepted a release while the predicted impact was
-                    // still up to 650 m short (bombs exploding before the target).
+                    // Unguided free-fall bombs/dispensers: release only when the real ballistic
+                    // prediction (altitude, speed, dive/climb, drag) lands on the target now.
+                    // Reach itself is decided by physics above, not by a preset radius; no
+                    // invented lead margin, because a free-fall bomb cannot correct a miss.
                     float tol = Mathf.Clamp(tof * 12f + 70f, 140f, 300f);
                     releaseTol = tol;
                     practicalRangeM = ccipTravelM + tol;
@@ -613,7 +619,7 @@ namespace SALVO
                         $"[SALVO] bomb ccip: {meta.ShortName} alt={acAlt:0} m asl={acAltAsl:0} spd={acSpeed:0} d={dist:0} tof={tof:0.0}s along={alongErr:0} m lat={latErr:0} m tol={releaseTol:0} m guided={isGuidedBomb}");
                 }
 
-                return dist <= maxM;
+                return true;
             }
 
             if (prefabM != null)
@@ -977,13 +983,24 @@ namespace SALVO
         // down to target elevation (+10 m) plus a dedicated terminal cliff check so ridges
         // directly in front of the target block release.
         // Cached 1.0 s per target (600 m drift guard), hard-capped at 4 evals per tick.
+        // Real ballistic path samples for free-fall / lobbed bombs (see WsoBombBallistics.SampleBombPath).
+        private readonly Vector3[] _ballisticPathSamples = new Vector3[24];
+
         private bool CheckTrajectoryTerrainClearance(
             Vector3 acPos,
             Vector3 acVel,
             Vector3 targetPos,
             WeaponInfo info,
-            PersistentID targetId)
+            PersistentID targetId,
+            out bool deferred,
+            Missile prefabMissile = null,
+            float prefabMass = 0f,
+            float prefabFinArea = 0f,
+            Vector3 acFwd = default,
+            float acAltAsl = float.NaN,
+            Unit targetUnit = null)
         {
+            deferred = false;
             float now = Time.time;
             bool glide = info != null && info.glideBomb;
             bool hasExisting = _trajClearanceCache.TryGetValue(targetId, out var cached) &&
@@ -995,9 +1012,55 @@ namespace SALVO
                 if (!glide && cached.HasBallistic) return cached.ClearBallistic;
             }
 
-            // Never blindly release when per-tick raycast budget is exhausted; wait one tick (0.25 s).
-            if (_trajEvalsThisTick >= 4) return false;
+            // Budget exhausted: defer the candidate (skip it this tick, no terrain reject,
+            // and never cache the skipped result).
+            if (_trajEvalsThisTick >= 4)
+            {
+                deferred = true;
+                return true;
+            }
             _trajEvalsThisTick++;
+
+            // Free-fall / dispenser: follow the REAL ballistic trajectory (real drag, lob apex,
+            // altitude/speed/dive) so a bomb lobbed over a ridge is accepted when the arc clears
+            // and rejected when it flies into the ridge.
+            if (!glide)
+            {
+                int maskB = PhysicsLayers.StaticsMask;
+                if (acFwd.sqrMagnitude < 0.01f) acFwd = acVel.sqrMagnitude > 1f ? acVel.normalized : Vector3.up;
+                float altAsl = float.IsNaN(acAltAsl) ? acPos.y : acAltAsl;
+                // Impact altitude lifted above target ground so the last sample never sits inside
+                // the terrain surface itself; the target's own colliders are ignored (bomb is FOR it).
+                int n = WsoBombBallistics.SampleBombPath(
+                    acPos, acVel, acFwd, altAsl, targetPos.y + 6f, info, prefabMissile,
+                    _ballisticPathSamples, prefabMass, prefabFinArea);
+                bool clearB = true;
+                if (n >= 2)
+                {
+                    Vector3 prevB = _ballisticPathSamples[0] + Vector3.up * 4f;
+                    for (int i = 1; i < n; i++)
+                    {
+                        Vector3 nextB = _ballisticPathSamples[i] + Vector3.up * 4f;
+                        if (Physics.Linecast(prevB, nextB, out RaycastHit hitB, maskB))
+                        {
+                            Unit hitUnit = hitB.collider != null ? hitB.collider.GetComponentInParent<Unit>() : null;
+                            bool ownTargetHit = targetUnit != null && hitUnit == targetUnit;
+                            if (!ownTargetHit && hitB.collider != null &&
+                                (hitB.point - targetPos).sqrMagnitude < 625f &&
+                                hitB.collider.GetComponentInParent<Building>() != null)
+                                ownTargetHit = true;
+                            if (!ownTargetHit)
+                            {
+                                clearB = false;
+                                break;
+                            }
+                        }
+                        prevB = nextB;
+                    }
+                }
+                StoreTrajCache(targetId, hasExisting, cached, now, acPos, glide, clearB);
+                return clearB;
+            }
 
             Vector3 p0 = acPos + Vector3.up * 12f;
             Vector3 p1 = targetPos + Vector3.up * (glide ? 10f : 24f);
@@ -1035,9 +1098,23 @@ namespace SALVO
                 finalApproach.y = Mathf.Max(finalApproach.y, targetPos.y + 18f);
                 Vector3 impactPt = targetPos + Vector3.up * 6f;
                 if (Physics.Linecast(finalApproach, impactPt, out hit, mask))
-                    clear = false;
+                {
+                    Unit hitUnit = hit.collider != null ? hit.collider.GetComponentInParent<Unit>() : null;
+                    bool ownTargetHit = targetUnit != null && hitUnit == targetUnit;
+                    if (!ownTargetHit && hit.collider != null &&
+                        (hit.point - targetPos).sqrMagnitude < 625f &&
+                        hit.collider.GetComponentInParent<Building>() != null)
+                        ownTargetHit = true;
+                    if (!ownTargetHit) clear = false;
+                }
             }
 
+            StoreTrajCache(targetId, hasExisting, cached, now, acPos, glide, clear);
+            return clear;
+        }
+
+        private void StoreTrajCache(PersistentID targetId, bool hasExisting, TrajClearanceCache cached, float now, Vector3 acPos, bool glide, bool clear)
+        {
             if (_trajClearanceCache.Count > 128)
             {
                 _pruneBuffer.Clear();
@@ -1052,7 +1129,6 @@ namespace SALVO
             entry.Timestamp = now;
             entry.FromPos = acPos;
             _trajClearanceCache[targetId] = entry;
-            return clear;
         }
 
         // Dynamic Salvo Sizing: small weapons start at a minimum of 2 (GS25 always 2), everything else at 1,
@@ -1420,7 +1496,6 @@ namespace SALVO
         {
             _candidates.Clear();
             _seenBuffer.Clear();
-            _mwsKnownIds.Clear();
 
             var mws = ac.GetMissileWarningSystem();
             if (mws != null && mws.knownMissiles != null)
@@ -1436,7 +1511,6 @@ namespace SALVO
                     bool isHeavy = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon || mwi.targetRequirements.maxRange >= 18000f);
                     float miDist = Vector3.Distance(mi.transform.position, acPos);
                     if (mi.LosingGround() && !isHeavy && miDist >= 3500f) continue;
-                    _mwsKnownIds.Add(mi.persistentID);
                     if (_seenBuffer.Add(mi.persistentID))
                     {
                         _candidates.Add(new Candidate

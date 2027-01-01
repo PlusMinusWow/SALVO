@@ -74,6 +74,21 @@ namespace SALVO
         private bool _lastMapMaximized;
         private float _lastM2px = -1f;
         private AaRingsMode _ringsMode = AaRingsMode.AllWithHeat;
+        private bool _visualHidden;
+
+        // Hides every map visual immediately; scanning/Bubbles keep updating on the next Update().
+        public void SetVisualHidden(bool hidden)
+        {
+            if (_visualHidden == hidden) return;
+            _visualHidden = hidden;
+            if (hidden)
+            {
+                HideAllRings();
+                HideZoneRing();
+                HideAllHeat();
+                HideAllResupplyMap();
+            }
+        }
 
         private static readonly Color SamRingCol = new Color(1.0f, 0.22f, 0.22f, 0.22f);
         private static readonly Color AaRingCol  = new Color(1.0f, 0.60f, 0.18f, 0.18f);
@@ -82,6 +97,11 @@ namespace SALVO
             WsoResupply resupply = null, bool showResupply = false, bool ru = false)
         {
             _ringsMode = ringsMode;
+            if (_visualHidden)
+            {
+                showRings = false;
+                showResupply = false;
+            }
             if (ac == null || ac.disabled || ac.NetworkHQ == null)
             {
                 _bubbles.Clear();
@@ -388,9 +408,10 @@ namespace SALVO
 
                 if (maxMap)
                 {
-                    string txt = info.AmmoPercent < 0f
-                        ? (ru ? "\u0411\u041A" : "AMMO")
-                        : MapPctStrings[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
+                    string txt;
+                    if (info.SupplyKind == 1) txt = ru ? "\u0422\u041E\u041F\u041B" : "FUEL";
+                    else if (info.AmmoPercent < 0f) txt = ru ? "\u0411\u041A" : "AMMO";
+                    else txt = MapPctStrings[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
                     if (slot.LastText != txt)
                     {
                         slot.Label.text = txt;
@@ -451,6 +472,7 @@ namespace SALVO
             _lastParent = null;
             _lastHq = null;
             _zoneDisplayOn = false;
+            _visualHidden = false;
         }
 
         private static void DestroySprite(ref Sprite sp)

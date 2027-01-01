@@ -33,6 +33,39 @@ namespace SALVO
         private string _lastLT, _lastLB, _lastRT, _lastRB, _lastAlert, _lastAutoThr;
         private Color _lastLTCol, _lastLBCol, _lastRTCol, _lastRBCol, _lastAlertCol, _lastAutoThrCol;
 
+        // Cached formatting inputs/outputs: Update3D runs every frame, so strings are rebuilt
+        // only when a value that affects the rendered text actually changes.
+        private bool _cModeValid;
+        private Doctrine _cModeDoc;
+        private bool _cModeArmed, _cModeMp, _cModeRu, _cModePlain;
+        private string _cModeStr = "";
+
+        private bool _cWpnValid;
+        private int _cWpnBranch, _cWpnGate, _cWpnDistKey;
+        private bool _cWpnRu, _cWpnPlain;
+        private WeaponInfo _cWpnInfo;
+        private string _cWpnRaw;
+        private string _cWpnStr = "";
+        private Color _cWpnCol;
+
+        private bool _cEwValid;
+        private int _cEwAam, _cEwGun, _cEwPct, _cEwTag;
+        private bool _cEwRu, _cEwPlain;
+        private string _cEwStr = "";
+
+        private bool _cRbValid;
+        private int _cRbMode, _cRbTot, _cRbPk, _cRbSysMask;
+        private bool _cRbLastStand, _cRbRu, _cRbPlain, _cRbMp;
+        private string _cRbStr = "";
+        private Color _cRbCol;
+
+        private bool _cAlertValid;
+        private int _cAlertBranch, _cAlertDeg, _cAlertDistKey, _cAlertCueLevel;
+        private bool _cAlertRu, _cAlertPlain, _cAlertEcm;
+        private Color _cAlertCalloutCol;
+        private string _cAlertTitle, _cAlertSub, _cAlertCue, _cAlertStr = "";
+        private Color _cAlertCol;
+
         public void HideAll()
         {
             if (!_visible) return;
@@ -102,98 +135,223 @@ namespace SALVO
                 Color accCol = WsoTheme.GetAccentWorld(accent);
 
                 // Left Top: SALVO+ mode (above airspeed)
-                string modeStr = FormatModeLabel(doctrine, armed, isMpClient, ru, plain);
+                if (!_cModeValid || _cModeDoc != doctrine || _cModeArmed != armed || _cModeMp != isMpClient ||
+                    _cModeRu != ru || _cModePlain != plain)
+                {
+                    _cModeDoc = doctrine;
+                    _cModeArmed = armed;
+                    _cModeMp = isMpClient;
+                    _cModeRu = ru;
+                    _cModePlain = plain;
+                    _cModeStr = FormatModeLabel(doctrine, armed, isMpClient, ru, plain);
+                    _cModeValid = true;
+                }
                 Color modeCol = isMpClient ? WsoTheme.TextMuted : (armed ? accCol : WsoTheme.WorldAmber);
-                ApplyTmp(_leftTop, modeStr, modeCol, ref _lastLT, ref _lastLTCol, true);
+                ApplyTmp(_leftTop, _cModeStr, modeCol, ref _lastLT, ref _lastLTCol, true);
 
                 // Left Bottom: active weapon + distance + IN/FAR/CLS range gate
-                string wpnStr = FormatWeaponLine(armed, fc, isMpClient, ru, plain, out Color wpnCol);
-                ApplyTmp(_leftBot, wpnStr, wpnCol, ref _lastLB, ref _lastLBCol, !string.IsNullOrEmpty(wpnStr));
+                bool winchNow = fc != null && fc.IsWinchester;
+                int gunAmmoNow = fc != null ? fc.GunAmmoCount : 0;
+                WeaponInfo wpnNow = fc != null ? fc.LastWeapon : null;
+                float distKmNow = fc != null ? fc.ActiveTargetDistKm : 0f;
+                string rawNow = fc != null ? fc.LastStatus : null;
+                float maxKmNow = fc != null ? fc.ActiveWeaponMaxKm : 0f;
+                float minKmNow = fc != null ? fc.ActiveWeaponMinKm : 0f;
+                bool hasMaxNow = maxKmNow > 0.1f;
+                bool tooFarNow = hasMaxNow && distKmNow > maxKmNow;
+                bool tooCloseNow = minKmNow > 0.05f && distKmNow < minKmNow;
+                int gateNow = !hasMaxNow ? 0 : (tooFarNow ? 1 : (tooCloseNow ? 2 : 3));
+                int wbranch;
+                if (isMpClient) wbranch = 0;
+                else if (!armed) wbranch = 1;
+                else if (winchNow) wbranch = gunAmmoNow > 0 ? 2 : 3;
+                else if (wpnNow != null && distKmNow > 0.05f) wbranch = 4;
+                else if (!string.IsNullOrEmpty(rawNow)) wbranch = 5;
+                else wbranch = 6;
+                int wdistKey = wbranch == 4 ? FmtKmKey(distKmNow) : 0;
+                if (!_cWpnValid || _cWpnBranch != wbranch || _cWpnRu != ru || _cWpnPlain != plain ||
+                    _cWpnGate != gateNow || _cWpnDistKey != wdistKey ||
+                    (wbranch == 4 && !ReferenceEquals(_cWpnInfo, wpnNow)) ||
+                    (wbranch == 5 && !string.Equals(_cWpnRaw, rawNow, StringComparison.Ordinal)))
+                {
+                    _cWpnStr = FormatWeaponLine(armed, fc, isMpClient, ru, plain, out _cWpnCol);
+                    _cWpnBranch = wbranch;
+                    _cWpnRu = ru;
+                    _cWpnPlain = plain;
+                    _cWpnGate = gateNow;
+                    _cWpnDistKey = wdistKey;
+                    _cWpnInfo = wpnNow;
+                    _cWpnRaw = rawNow;
+                    _cWpnValid = true;
+                }
+                ApplyTmp(_leftBot, _cWpnStr, _cWpnCol, ref _lastLB, ref _lastLBCol, !string.IsNullOrEmpty(_cWpnStr));
 
                 // Right Top: AAM/GUN · DEF/JAM/LSR% (or AUTO-THR 0% when cutting throttle for IR)
-                string ewStr = FormatEwAmmoLine(ac, def, ew, fc, store, activePresetId, reserveAam, ru, plain, accCol, out Color ewCol);
-                ApplyTmp(_rightTop, ewStr, ewCol, ref _lastRT, ref _lastRTCol, true);
+                int aamNow = ac != null ? WsoFireControl.CountAam(ac, store, activePresetId) : 0;
+                int ewTagNow = ew == null ? 0 : ((ew.LaserActive && ew.JamPodActive) ? 3 : (ew.JamPodActive ? 2 : (ew.LaserActive ? 1 : 0)));
+                int pctNow = ew != null ? Mathf.RoundToInt(Mathf.Clamp01(ew.PowerCharge01) * 100f) : 100;
+                if (!_cEwValid || _cEwAam != aamNow || _cEwGun != gunAmmoNow || _cEwPct != pctNow ||
+                    _cEwTag != ewTagNow || _cEwRu != ru || _cEwPlain != plain)
+                {
+                    _cEwStr = FormatEwAmmoLine(ac, def, ew, fc, store, activePresetId, reserveAam, ru, plain, accCol, out _);
+                    _cEwAam = aamNow;
+                    _cEwGun = gunAmmoNow;
+                    _cEwPct = pctNow;
+                    _cEwTag = ewTagNow;
+                    _cEwRu = ru;
+                    _cEwPlain = plain;
+                    _cEwValid = true;
+                }
+                Color ewCol;
+                if (ewTagNow == 3 || ewTagNow == 2) ewCol = WsoTheme.WorldViolet;
+                else if (ewTagNow == 1) ewCol = WsoTheme.WorldPhosphor;
+                else ewCol = (reserveAam > 0 && aamNow <= reserveAam) || pctNow < 25 ? WsoTheme.WorldAmber : accCol;
+                ApplyTmp(_rightTop, _cEwStr, ewCol, ref _lastRT, ref _lastRTCol, true);
 
                 // Right Bottom: compact K/PK% when stats enabled, else active hardware systems + [6]
-                string rbStr;
-                Color rbCol;
                 int tot = stats != null ? stats.SortieKillsTotal : 0;
                 int pk = fc != null ? fc.ActiveKillChancePct : 0;
-                if (showSortieStats && stats != null && (tot > 0 || pk > 0))
+                bool rbStats = showSortieStats && stats != null && (tot > 0 || pk > 0);
+                int rbMode = rbStats ? 1 : 0;
+                int sysMask = 0;
+                if (!rbStats)
                 {
-                    string kPrefix = ru ? "\u0423" : "K";
-                    bool lastStand = fc != null && fc.LastStandActive;
-                    rbStr = pk > 0
-                        ? (lastStand ? $"{kPrefix}{tot} \u00B7 PK {pk}% !" : $"{kPrefix}{tot} \u00B7 PK {pk}%")
-                        : $"{kPrefix}{tot}";
-                    rbCol = lastStand
-                        ? WsoTheme.WorldCrimson
-                        : (pk >= 70 ? WsoTheme.WorldPhosphor : (pk > 0 && pk < 40 ? WsoTheme.WorldAmber : WsoTheme.WorldBlue));
+                    if (isMpClient) sysMask = 16;
+                    else
+                    {
+                        if (def != null && def.FlareAmmo > 0) sysMask |= 1;
+                        if (def != null && def.HasJammer) sysMask |= 2;
+                        if (ew != null && ew.HasLaser) sysMask |= 4;
+                        if (ew != null && ew.HasJamPod) sysMask |= 8;
+                    }
                 }
-                else
+                bool rbLastStand = rbStats && fc != null && fc.LastStandActive;
+                if (!_cRbValid || _cRbMode != rbMode || _cRbTot != tot || _cRbPk != pk || _cRbSysMask != sysMask ||
+                    _cRbLastStand != rbLastStand || _cRbRu != ru || _cRbPlain != plain || _cRbMp != isMpClient)
                 {
-                    rbStr = FormatSystemsLine(def, ew, isMpClient, ru, plain);
-                    rbCol = WsoTheme.TextSub;
+                    if (rbStats)
+                    {
+                        string kPrefix = ru ? "\u0423" : "K";
+                        _cRbStr = pk > 0
+                            ? (rbLastStand ? $"{kPrefix}{tot} \u00B7 PK {pk}% !" : $"{kPrefix}{tot} \u00B7 PK {pk}%")
+                            : $"{kPrefix}{tot}";
+                        _cRbCol = rbLastStand
+                            ? WsoTheme.WorldCrimson
+                            : (pk >= 70 ? WsoTheme.WorldPhosphor : (pk > 0 && pk < 40 ? WsoTheme.WorldAmber : WsoTheme.WorldBlue));
+                    }
+                    else
+                    {
+                        _cRbStr = FormatSystemsLine(def, ew, isMpClient, ru, plain);
+                        _cRbCol = WsoTheme.TextSub;
+                    }
+                    _cRbMode = rbMode;
+                    _cRbTot = tot;
+                    _cRbPk = pk;
+                    _cRbSysMask = sysMask;
+                    _cRbLastStand = rbLastStand;
+                    _cRbRu = ru;
+                    _cRbPlain = plain;
+                    _cRbMp = isMpClient;
+                    _cRbValid = true;
                 }
-                ApplyTmp(_rightBot, rbStr, rbCol, ref _lastRB, ref _lastRBCol, !string.IsNullOrEmpty(rbStr));
+                ApplyTmp(_rightBot, _cRbStr, _cRbCol, ref _lastRB, ref _lastRBCol, !string.IsNullOrEmpty(_cRbStr));
 
                 // Visor Alert (cleanly ABOVE bearing readout, visible in 1st & 3rd person)
                 if (_visorAlert != null)
                 {
-                    string alertStr = "";
-                    Color alertCol = WsoTheme.WorldAmber;
+                    int abranch;
+                    if (def != null && def.UnderAttack && showNotch && def.Notch.Active) abranch = def.Notch.IsNotched ? 1 : 2;
+                    else if (def != null && def.AutoThrottleActive) abranch = 3;
+                    else if (def != null && def.SuggestCutThrottleForIr) abranch = 4;
+                    else if (calloutActive && !string.IsNullOrEmpty(calloutTitle)) abranch = 5;
+                    else if (armed && !flightCueNearCursor && !string.IsNullOrEmpty(flightCue)) abranch = 6;
+                    else abranch = 0;
 
-                    if (def != null && def.UnderAttack && showNotch && def.Notch.Active)
+                    bool ecmNow = def != null && def.JammerActive;
+                    int degNow = abranch == 2 ? Mathf.Clamp(Mathf.RoundToInt(def.Notch.DegreesToNotch), 0, 180) : 0;
+                    float notchDistKm = (abranch == 2 && def.UrgentRadarDist < float.MaxValue * 0.5f) ? def.UrgentRadarDist * 0.001f : 0f;
+                    int adistKey = abranch == 2 ? FmtKmKey(notchDistKm) : 0;
+                    string cTitle = calloutTitle ?? "";
+                    string cSub = calloutSub ?? "";
+                    string cueNow = flightCue ?? "";
+                    bool aDirty = !_cAlertValid || _cAlertBranch != abranch || _cAlertRu != ru || _cAlertPlain != plain;
+                    if (!aDirty)
                     {
-                        if (def.Notch.IsNotched)
+                        switch (abranch)
                         {
-                            bool ecmOn = def.JammerActive;
-                            alertStr = ru
-                                ? (ecmOn ? "\u0421\u041E\u0420\u0412\u0410\u041D\u041E \u00B7 \u0420\u042D\u0411" : "\u0421\u041E\u0420\u0412\u0410\u041D\u041E")
-                                : (ecmOn ? "NOTCHED \u00B7 ECM" : "NOTCHED");
-                            alertCol = ecmOn ? WsoTheme.WorldViolet : WsoTheme.WorldPhosphor;
-                        }
-                        else
-                        {
-                            float distKm = (def.UrgentRadarDist < float.MaxValue * 0.5f) ? def.UrgentRadarDist * 0.001f : 0f;
-                            int deg = Mathf.Clamp(Mathf.RoundToInt(def.Notch.DegreesToNotch), 0, 180);
-                            string head = ru
-                                ? (plain ? "\u041F\u041E\u0412\u0415\u0420\u041D\u0418 90\u00B0" : "\u041E\u0422\u0412\u041E\u0420\u041E\u0422 90\u00B0")
-                                : (plain ? "TURN 90\u00B0" : "NOTCH 90\u00B0");
-                            alertStr = distKm > 0.05f
-                                ? $"{head} \u00B7 {WsoTheme.FmtKm(distKm)}{(ru ? "\u043A" : "k")} ({deg}\u00B0)"
-                                : $"{head} ({deg}\u00B0)";
-                            alertCol = WsoTheme.WorldCrimson;
+                            case 1: aDirty = _cAlertEcm != ecmNow; break;
+                            case 2: aDirty = _cAlertDeg != degNow || _cAlertDistKey != adistKey; break;
+                            case 5: aDirty = _cAlertCalloutCol != calloutCol ||
+                                            !string.Equals(_cAlertTitle, cTitle, StringComparison.Ordinal) ||
+                                            !string.Equals(_cAlertSub, cSub, StringComparison.Ordinal); break;
+                            case 6: aDirty = _cAlertCueLevel != flightCueLevel ||
+                                            !string.Equals(_cAlertCue, cueNow, StringComparison.Ordinal); break;
                         }
                     }
-                    else if (def != null && def.AutoThrottleActive)
+                    if (aDirty)
                     {
-                        alertStr = ru ? "\u0410\u0412\u0422\u041E\u0413\u0410\u0417 0% \u00B7 \u0418\u041A" : "AUTO-THR 0% \u00B7 IR";
-                        alertCol = WsoTheme.WorldAmber;
-                    }
-                    else if (def != null && def.SuggestCutThrottleForIr)
-                    {
-                        alertStr = ru ? "\u0413\u0410\u0417 0 \u00B7 \u0418\u041A" : "THR 0 \u00B7 IR";
-                        alertCol = WsoTheme.WorldCrimson;
-                    }
-                    else if (calloutActive && !string.IsNullOrEmpty(calloutTitle))
-                    {
-                        alertStr = string.IsNullOrEmpty(calloutSub)
-                            ? calloutTitle
-                            : $"{calloutTitle} \u00B7 {calloutSub}";
-                        alertCol = calloutCol;
-                    }
-                    else if (armed && !flightCueNearCursor && !string.IsNullOrEmpty(flightCue))
-                    {
-                        alertStr = WsoCombatHud.CompactFlightCue(flightCue, ru);
-                        alertCol = flightCueLevel < 0
-                            ? WsoTheme.WorldViolet
-                            : (flightCueLevel >= 3 ? WsoTheme.WorldPhosphor : (flightCueLevel == 2 ? WsoTheme.WorldAmber : WsoTheme.WorldBlue));
-                    }
+                        string alertStr = "";
+                        Color alertCol = WsoTheme.WorldAmber;
+                        switch (abranch)
+                        {
+                            case 1:
+                                alertStr = ru
+                                    ? (ecmNow ? "\u0421\u041E\u0420\u0412\u0410\u041D\u041E \u00B7 \u0420\u042D\u0411" : "\u0421\u041E\u0420\u0412\u0410\u041D\u041E")
+                                    : (ecmNow ? "NOTCHED \u00B7 ECM" : "NOTCHED");
+                                alertCol = ecmNow ? WsoTheme.WorldViolet : WsoTheme.WorldPhosphor;
+                                break;
+                            case 2:
+                                {
+                                    int deg = degNow;
+                                    string head = ru
+                                        ? (plain ? "\u041F\u041E\u0412\u0415\u0420\u041D\u0418 90\u00B0" : "\u041E\u0422\u0412\u041E\u0420\u041E\u0422 90\u00B0")
+                                        : (plain ? "TURN 90\u00B0" : "NOTCH 90\u00B0");
+                                    alertStr = notchDistKm > 0.05f
+                                        ? $"{head} \u00B7 {WsoTheme.FmtKm(notchDistKm)}{(ru ? "\u043A" : "k")} ({deg}\u00B0)"
+                                        : $"{head} ({deg}\u00B0)";
+                                    alertCol = WsoTheme.WorldCrimson;
+                                    break;
+                                }
+                            case 3:
+                                alertStr = ru ? "\u0410\u0412\u0422\u041E\u0413\u0410\u0417 0% \u00B7 \u0418\u041A" : "AUTO-THR 0% \u00B7 IR";
+                                alertCol = WsoTheme.WorldAmber;
+                                break;
+                            case 4:
+                                alertStr = ru ? "\u0413\u0410\u0417 0 \u00B7 \u0418\u041A" : "THR 0 \u00B7 IR";
+                                alertCol = WsoTheme.WorldCrimson;
+                                break;
+                            case 5:
+                                alertStr = string.IsNullOrEmpty(cSub)
+                                    ? cTitle
+                                    : $"{cTitle} \u00B7 {cSub}";
+                                alertCol = calloutCol;
+                                break;
+                            case 6:
+                                alertStr = WsoCombatHud.CompactFlightCue(cueNow, ru);
+                                alertCol = flightCueLevel < 0
+                                    ? WsoTheme.WorldViolet
+                                    : (flightCueLevel >= 3 ? WsoTheme.WorldPhosphor : (flightCueLevel == 2 ? WsoTheme.WorldAmber : WsoTheme.WorldBlue));
+                                break;
+                        }
 
-                    if (!string.IsNullOrEmpty(alertStr))
-                        alertStr = WsoTheme.SanitizeAscii(alertStr);
-                    ApplyTmp(_visorAlert, alertStr, alertCol, ref _lastAlert, ref _lastAlertCol, !string.IsNullOrEmpty(alertStr));
+                        if (!string.IsNullOrEmpty(alertStr))
+                            alertStr = WsoTheme.SanitizeAscii(alertStr);
+                        _cAlertStr = alertStr;
+                        _cAlertCol = alertCol;
+                        _cAlertBranch = abranch;
+                        _cAlertRu = ru;
+                        _cAlertPlain = plain;
+                        _cAlertEcm = ecmNow;
+                        _cAlertDeg = degNow;
+                        _cAlertDistKey = adistKey;
+                        _cAlertCalloutCol = calloutCol;
+                        _cAlertCueLevel = flightCueLevel;
+                        _cAlertTitle = cTitle;
+                        _cAlertSub = cSub;
+                        _cAlertCue = cueNow;
+                        _cAlertValid = true;
+                    }
+                    ApplyTmp(_visorAlert, _cAlertStr, _cAlertCol, ref _lastAlert, ref _lastAlertCol, !string.IsNullOrEmpty(_cAlertStr));
                 }
 
                 // Auto-throttle indicator directly beside native THROTTLE gauge
@@ -361,6 +519,20 @@ namespace SALVO
         {
             _lastLT = _lastLB = _lastRT = _lastRB = _lastAlert = _lastAutoThr = null;
             _lastLTCol = _lastLBCol = _lastRTCol = _lastRBCol = _lastAlertCol = _lastAutoThrCol = Color.clear;
+            _cModeValid = _cWpnValid = _cEwValid = _cRbValid = _cAlertValid = false;
+            _cModeStr = _cWpnStr = _cEwStr = _cRbStr = _cAlertStr = "";
+            _cWpnInfo = null;
+            _cWpnRaw = null;
+            _cAlertTitle = null;
+            _cAlertSub = null;
+            _cAlertCue = null;
+        }
+
+        private static int FmtKmKey(float km)
+        {
+            if (float.IsNaN(km) || float.IsInfinity(km)) return 0;
+            float v = km < 0f ? 0f : km;
+            return v >= 100f ? Mathf.RoundToInt(v) : Mathf.RoundToInt(v * 10f);
         }
 
         private static string FormatModeLabel(Doctrine d, bool armed, bool isMpClient, bool ru, bool plain)

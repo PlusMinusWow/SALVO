@@ -536,6 +536,7 @@ namespace SALVO
                     ? new[] { "Drop decoys vs heat missiles", "Jam radar when turning 90°", "Burn incoming missiles", "Blind enemy AA radars", "Draw AA danger circles", "Show 90° dodge arrow", "Learn best shot count", telSub, aamMode == AamInterceptMode.Off ? "Disabled" : (aamMode == AamInterceptMode.AlliesAndSelf ? "Allies + self" : (aamMode == AamInterceptMode.Auto ? "Auto missile intercept" : "Self first")) }
                     : new[] { "Drop flares on IR lock", "Fire jammer at 90°", "Shoot threats & nukes", "Blind enemy SAM radars", "Show SAM rings on map", "Show 3D evade arrow", "Auto-tune salvo & arc", telSub, aamMode == AamInterceptMode.Off ? "Disabled" : (aamMode == AamInterceptMode.AlliesAndSelf ? "Allies + self" : (aamMode == AamInterceptMode.Auto ? "AUTO missile intercept" : "Self first")) });
             bool isMpClient = GetIsMpClient != null && GetIsMpClient();
+            bool masterSafe = GetWsoArmed != null && !GetWsoArmed();
             bool[] states =
             {
                 GetAutoFlares != null && GetAutoFlares(),
@@ -572,7 +573,12 @@ namespace SALVO
                 v.SubTxt.color = (isTelPause || isTelForce) ? WsoTheme.CombatAmber : ((on && !mpHostOnly) ? WsoTheme.TextSub : WsoTheme.TextMuted);
                 v.Led.color = (isTelPause || isTelForce) ? WsoTheme.CombatAmber : ((on && !mpHostOnly) ? onAccent : WsoTheme.TextMuted);
                 v.StateTxt.gameObject.SetActive(!mpHostOnly);
-                if (i == 8)
+                bool showMasterSafe = masterSafe && i < 4;
+                if (showMasterSafe)
+                {
+                    v.StateTxt.text = ru ? "МАСТЕР СЕЙФ" : "MASTER SAFE";
+                }
+                else if (i == 8)
                 {
                     v.StateTxt.text = aamMode == AamInterceptMode.Off ? (ru ? "ВЫКЛ" : "OFF")
                         : (aamMode == AamInterceptMode.AlliesAndSelf ? (ru ? "СОЮЗ" : "ALLY") : (aamMode == AamInterceptMode.Auto ? (ru ? "АВТО" : "AUTO") : (ru ? "СВОИ" : "SELF")));
@@ -581,7 +587,7 @@ namespace SALVO
                 {
                     v.StateTxt.text = on ? (ru ? "ВКЛ" : "ON") : (ru ? "ВЫКЛ" : "OFF");
                 }
-                v.StateTxt.color = on ? (isTelForce ? WsoTheme.CombatAmber : onAccent) : WsoTheme.TextMuted;
+                v.StateTxt.color = showMasterSafe ? WsoTheme.CombatAmber : (on ? (isTelForce ? WsoTheme.CombatAmber : onAccent) : WsoTheme.TextMuted);
                 if (v.HostBadge != null)
                 {
                     v.HostBadge.SetActive(mpHostOnly);

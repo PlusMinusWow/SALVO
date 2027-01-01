@@ -49,6 +49,10 @@ namespace SALVO
             typeof(JammingPod).GetField("power", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         private static readonly FieldInfo TurretTargetField =
             typeof(Turret).GetField("target", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo LaserFireCommandedField =
+            typeof(Laser).GetField("fireCommanded", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo LaserBeamRendererField =
+            typeof(Laser).GetField("beamRenderer", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
         // Typed field getters: FieldInfo.GetValue boxes a float on every call and these run per
         // frame. Delegates are created once; null when the field is absent (guarded at use).
@@ -221,6 +225,8 @@ namespace SALVO
 
         public void Reset()
         {
+            if (LaserActive) StopAllLaserOutput();
+            if (JamPodActive) StopAllJamPodOutput();
             HasLaser = false;
             HasJamPod = false;
             LaserActive = false;
@@ -317,6 +323,8 @@ namespace SALVO
 
             if (_cachedPsAc != ac)
             {
+                if (LaserActive) StopAllLaserOutput();
+                if (JamPodActive) StopAllJamPodOutput();
                 ResetTransientState();
                 _cachedPsAc = ac;
                 _cachedPs = AcPowerSupplyField != null ? AcPowerSupplyField.GetValue(ac) as PowerSupply : ac.GetComponent<PowerSupply>();
@@ -438,7 +446,33 @@ namespace SALVO
             SuggestRadarOffForCharge = false;
             _activeJamLinks.Clear();
 
-            if (ac == null || ac.disabled || ac.weaponStations == null || Time.timeScale <= 0f)
+            // SAFE / feature off / aircraft gone: explicitly release any hardware that was firing
+            // last frame (only on transition, so idle frames stay allocation- and call-free).
+            bool hardStop = ac == null || ac.disabled || ac.weaponStations == null || Time.timeScale <= 0f;
+            if (prevLaserActive && (!autoLaserPd || hardStop))
+                StopAllLaserOutput();
+            if (prevJamActive && (!autoJamPod || hardStop))
+                StopAllJamPodOutput();
+            if (!autoLaserPd)
+            {
+                _selectedLaserTarget = null;
+                _selectedLaserTier = 3;
+                _selectedLaserGateTier = 3;
+                _selectedLaserTti = float.MaxValue;
+                _prevLaserTarget = null;
+                _prevLaserTargetName = "";
+                _selectedOffensiveLaserAc = null;
+                _laserEngagedTier1 = _laserEngagedTier2 = _laserEngagedTier3 = _laserEngagedTier4 = false;
+                _laserCriticalHoldUntil = 0f;
+                _laserTier1ChargeHoldUntil = 0f;
+            }
+            if (!autoJamPod)
+            {
+                _jamEngagedProactive = false;
+                _jamTargets.Clear();
+            }
+
+            if (hardStop)
             {
                 LaserCriticalBusy = false;
                 LaserChargingForTier1 = false;
@@ -450,9 +484,6 @@ namespace SALVO
             if (_cachedPsAc != ac)
                 SamplePower(ac);
             float chargeKJ = ChargeKJ;
-            // Silence unused locals if needed (kept for future hysteresis hooks)
-            _ = prevLaserActive;
-            _ = prevJamActive;
 
             // Locate ALL Laser stations & EVERY individual JammingPod by inspecting ws.Weapons directly.
             // On EW-25 Medusa, Radar Jamming Pod sets WeaponInfo.energy=true (uses PowerSupply),
@@ -1271,6 +1302,40 @@ namespace SALVO
             }
         }
 
+        private void StopAllLaserOutput()
+        {
+            for (int ls = 0; ls < _laserStations.Count; ls++)
+            {
+                var ws = _laserStations[ls];
+                if (ws == null) continue;
+                try { if (ws.HasTurret()) ClearTurretTargets(ws); } catch { }
+                if (ws.Weapons == null) continue;
+                for (int w = 0; w < ws.Weapons.Count; w++)
+                {
+                    if (!(ws.Weapons[w] is Laser lz) || lz == null) continue;
+                    try { lz.SetTarget(null); } catch { }
+                    try
+                    {
+                        if (LaserFireCommandedField != null) LaserFireCommandedField.SetValue(lz, false);
+                        if (LaserBeamRendererField != null && LaserBeamRendererField.GetValue(lz) is Renderer beam) beam.enabled = false;
+                        lz.enabled = false;
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void StopAllJamPodOutput()
+        {
+            for (int p = 0; p < _jamPods.Count; p++)
+            {
+                var jp = _jamPods[p];
+                if (jp == null) continue;
+                try { jp.SetTarget(null); } catch { }
+                try { jp.enabled = false; } catch { }
+            }
+        }
+
         private float GetLaserMinChargeKJ()
         {
             if (LaserMinChargeGet == null) return 0f;
@@ -1566,6 +1631,23 @@ namespace SALVO
                 var mi = _cachedThreatMissiles[i];
                 if (mi == null || mi.disabled || mi.MissedTarget()) continue;
 
+                // Only engage missiles the aircraft can actually see right now (MWS contact or a
+                // fresh HQ track < 4 s old): never fire at a stale track with only an old position.
+                bool seenNow = false;
+                try
+                {
+                    var hqNow = ac.NetworkHQ;
+                    if (hqNow != null && hqNow.IsTargetBeingTracked(mi)) seenNow = true;
+                    if (!seenNow)
+                    {
+                        var mwsNow = ac.GetMissileWarningSystem();
+                        if (mwsNow != null && mwsNow.knownMissiles != null && mwsNow.knownMissiles.Contains(mi))
+                            seenNow = true;
+                    }
+                }
+                catch { seenNow = true; }
+                if (!seenNow) continue;
+
                 Vector3 toM = mi.transform.position - acPos;
                 float dist = toM.magnitude;
                 if (dist < 60f || dist > maxRange) continue;
@@ -1594,6 +1676,10 @@ namespace SALVO
 
                 bool targetsMe = (mt == ac);
                 bool targetsAlly = (mt != null && !targetsMe && mt.NetworkHQ == ac.NetworkHQ);
+
+                // Do not burn laser charge on a missile that threatens nobody on our side
+                // (still guiding on its own enemy target, already spent, or a decoy).
+                if (!targetsMe && !targetsAlly && !isNukeOrBallistic) continue;
 
                 // Who is actually in more danger? Rank by time-to-impact on the
                 // missile's own target (self or ally), not by a fixed self-first tier.

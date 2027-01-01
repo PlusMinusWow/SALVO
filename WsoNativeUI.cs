@@ -114,6 +114,8 @@ namespace SALVO
         public Func<bool> GetWsoArmed;
         public Action OnToggleWsoArmed;
         public Func<bool> GetMfdExportEnabled;
+        public Func<bool> GetHideHud;
+        public Action<bool> SetHideHud;
         public Action<bool> SetMfdExportEnabled;
         public Func<string> GetMfdExportUrl;
 
@@ -320,11 +322,14 @@ namespace SALVO
                     GetMfdExportEnabled = GetMfdExportEnabled,
                     SetMfdExportEnabled = SetMfdExportEnabled,
                     GetMfdExportUrl = GetMfdExportUrl,
+                    GetHideHud = GetHideHud,
+                    SetHideHud = SetHideHud,
                 };
                 mfd.Build(root.transform, _font, audio);
             }
             catch (Exception ex)
             {
+                if (hud != null) { try { hud.Dispose(); } catch { } }
                 if (audio != null) { try { audio.Dispose(); } catch { } }
                 if (root != null) { try { UnityEngine.Object.Destroy(root); } catch { } }
                 if (worldRoot != null) { try { UnityEngine.Object.Destroy(worldRoot); } catch { } }
@@ -349,6 +354,7 @@ namespace SALVO
 
         public void Destroy()
         {
+            try { _hud?.Dispose(); } catch { }
             _audio?.Dispose();
             _audio = null;
             _hud = null;
@@ -384,6 +390,14 @@ namespace SALVO
         }
 
         public bool TryHandleEscape() => _mfd != null && _mfd.TryHandleEscape();
+#if DEBUG || SALVO_DIAG
+        public void StartTutorialForDiag(int step = 1) { EnsureBuilt(); _mfd?.StartTutorialForDiag(step); }
+        public void HideOverlaysForDiag() => _mfd?.HideOverlaysForDiag();
+        public void ShowTileSettingsForDiag(int tileIdx) { EnsureBuilt(); _mfd?.ShowTileSettingsForDiag(tileIdx); }
+        public void OpenTopMenuForDiag() { EnsureBuilt(); _mfd?.OpenTopMenuForDiag(); }
+        public void OpenLearningDetailForDiag() { EnsureBuilt(); _mfd?.OpenLearningDetailForDiag(); }
+        public void SelectScopeAndOpenUnitOrderForDiag() { EnsureBuilt(); _mfd?.SelectScopeAndOpenUnitOrderForDiag(); }
+#endif
 
         public void SetMfdVisible(bool visible)
         {
@@ -391,6 +405,7 @@ namespace SALVO
             SyncAudioPrefs();
             if (_hud != null)
             {
+                _hud.InterfaceHidden = GetHideHud != null && GetHideHud();
                 if (GetHudEffects != null) _hud.EffectsEnabled = GetHudEffects();
                 if (GetReticleStyle != null) _hud.ReticleStyle = GetReticleStyle();
                 if (GetAccentPreset != null)
@@ -450,6 +465,7 @@ namespace SALVO
             SyncAudioPrefs();
             if (_hud != null)
             {
+                _hud.InterfaceHidden = GetHideHud != null && GetHideHud();
                 if (GetHudEffects != null) _hud.EffectsEnabled = GetHudEffects();
                 if (GetReticleStyle != null) _hud.ReticleStyle = GetReticleStyle();
                 if (GetAccentPreset != null)

@@ -87,6 +87,8 @@ namespace SALVO
         public Action<FlareProfile> SetFlareProfile;
         public Func<bool> GetAutoThrottleIr;
         public Action<bool> SetAutoThrottleIr;
+        public Func<bool> GetHideHud;
+        public Action<bool> SetHideHud;
         public Func<LaserPriorityMode> GetLaserPriority;
         public Action<LaserPriorityMode> SetLaserPriority;
         public Func<AamInterceptMode> GetAamIntercept;
@@ -451,8 +453,8 @@ namespace SALVO
         private GameObject _topMenuRoot;
         private bool _topMenuOpen;
         private TMP_Text _tmTitle;
-        private Image _tmAudioBg, _tmAudioBd, _tmFxBg, _tmFxBd, _tmStatsBg, _tmStatsBd, _tmTelBg, _tmTelBd;
-        private TMP_Text _tmAudioTxt, _tmVolTxt, _tmFxTxt, _tmStatsTxt, _tmTelTxt;
+        private Image _tmAudioBg, _tmAudioBd, _tmFxBg, _tmFxBd, _tmStatsBg, _tmStatsBd, _tmTelBg, _tmTelBd, _tmHideBg, _tmHideBd;
+        private TMP_Text _tmAudioTxt, _tmVolTxt, _tmFxTxt, _tmStatsTxt, _tmTelTxt, _tmHideTxt;
         private Image _tmAccentImg;
         private readonly Image[] _tmPackBg = new Image[3];
         private readonly Image[] _tmPackBd = new Image[3];
@@ -895,6 +897,68 @@ namespace SALVO
             return _overlays != null && _overlays.TryHandleEscape();
         }
 
+#if DEBUG || SALVO_DIAG
+        public void StartTutorialForDiag(int step = 1)
+        {
+            if (_overlays == null) return;
+            _overlays.StartTutorialAtStep(step);
+        }
+#endif
+
+#if DEBUG || SALVO_DIAG
+        public void HideOverlaysForDiag()
+        {
+            _overlays?.HideAll();
+            _topMenuOpen = false;
+            if (_topMenuRoot != null) _topMenuRoot.SetActive(false);
+        }
+
+        public void ShowTileSettingsForDiag(int tileIdx)
+        {
+            _overlays?.ShowTileSettings(tileIdx);
+        }
+
+        public void OpenTopMenuForDiag()
+        {
+            _topMenuOpen = true;
+            if (_topMenuRoot != null)
+            {
+                _topMenuRoot.SetActive(true);
+                _topMenuRoot.transform.SetAsLastSibling();
+                RefreshTopMenu();
+            }
+        }
+
+        public void OpenLearningDetailForDiag()
+        {
+            if (_learnDisplayItems.Count > 0) OnLearningRowClicked(0);
+        }
+
+        public void SelectScopeAndOpenUnitOrderForDiag()
+        {
+            var store = GetStore?.Invoke();
+            if (store == null) return;
+            _allWeapons = CollectWeapons(GetAircraft?.Invoke());
+            Doctrine curDoc = GetDoctrine != null ? GetDoctrine() : Doctrine.AirFirst;
+            string pid = GetSafePresetId(store);
+            for (int i = 0; i < _allWeapons.Count; i++)
+            {
+                var info = _allWeapons[i].Info;
+                if (info == null) continue;
+                var list = store.GetEffectiveWeaponOrder(pid, curDoc, info);
+                for (int s = 0; s < list.Count; s++)
+                {
+                    if (!WsoDoctrineStore.IsCategoryValidForWeapon(info, list[s])) continue;
+                    _doctrineWeaponKey = _allWeapons[i].Key;
+                    _dirty = true;
+                    RefreshAll();
+                    OpenUnitSubOrder(s);
+                    return;
+                }
+            }
+        }
+#endif
+
         public void SetActiveTab(int tab) => SetActiveTab(tab, true);
 
         internal void SetActiveTab(int tab, bool playSound)
@@ -1307,8 +1371,20 @@ namespace SALVO
                 _dirty = true;
             });
 
+            var hideBtn = CreateChamferCard(card.transform, "TmHideHud", WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _tmHideBg, out _tmHideBd);
+            WsoTheme.SetRect(hideBtn.GetComponent<RectTransform>(), 16f, 204f, 166f, 28f);
+            _tmHideTxt = MakeText(hideBtn.transform, "Lbl", "", 12f, WsoTheme.Phosphor, TextAlignmentOptions.Center, FontStyles.Bold);
+            StretchFill(_tmHideTxt.rectTransform, 2f, 0f, -2f, 0f);
+            AttachClick(hideBtn, () =>
+            {
+                bool v = !(GetHideHud != null && GetHideHud());
+                SetHideHud?.Invoke(v);
+                _audio?.PlayToggle(!v);
+                _dirty = true;
+            });
+
             var doneBtn = CreateChamferCard(card.transform, "TmDone", WsoTheme.GunmetalElev, WsoTheme.FrameMuted, out _, out _);
-            WsoTheme.SetRect(doneBtn.GetComponent<RectTransform>(), 16f, 204f, 340f, 28f);
+            WsoTheme.SetRect(doneBtn.GetComponent<RectTransform>(), 190f, 204f, 166f, 28f);
             var doneTxt = MakeText(doneBtn.transform, "Lbl", "OK", 12f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             StretchFill(doneTxt.rectTransform, 2f, 0f, -2f, 0f);
             AttachClick(doneBtn, () =>
@@ -1370,6 +1446,17 @@ namespace SALVO
             _tmTelTxt.color = tel ? acc : WsoTheme.TextMuted;
             _tmTelBg.color = tel ? wash : WsoTheme.CarbonVoid;
             _tmTelBd.color = tel ? acc : WsoTheme.FrameMuted;
+
+            bool hidden = GetHideHud != null && GetHideHud();
+            if (_tmHideTxt != null)
+            {
+                _tmHideTxt.text = hidden
+                    ? (ru ? "ИНТЕРФЕЙС СКРЫТ" : "INTERFACE HIDDEN")
+                    : (ru ? "СКРЫТЬ ИНТЕРФЕЙС" : "HIDE INTERFACE");
+                _tmHideTxt.color = hidden ? WsoTheme.TextMuted : acc;
+                if (_tmHideBg != null) _tmHideBg.color = hidden ? WsoTheme.CarbonVoid : wash;
+                if (_tmHideBd != null) _tmHideBd.color = hidden ? WsoTheme.FrameMuted : acc;
+            }
         }
 
         private void BuildTabBar(Transform win)

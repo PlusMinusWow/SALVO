@@ -518,16 +518,12 @@ namespace SALVO
                     _audio.PlayRearmed();
                     break;
                 case CalloutKind.State:
-                    bool isPassive = ev.TitleEn.IndexOf("PASSIVE", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                     ev.TitleRu.IndexOf("\u041F\u0410\u0421\u0421\u0418\u0412", StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (isPassive)
+                    if (ev.StateAudio == 1)
                     {
                         _audio.PlayClickSoft();
                         break;
                     }
-                    bool isSafe = ev.TitleEn.IndexOf("SAFE", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                  ev.TitleRu.IndexOf("\u0412\u042B\u041A\u041B", StringComparison.OrdinalIgnoreCase) >= 0;
-                    _audio.PlayArmed(!isSafe);
+                    _audio.PlayArmed(ev.StateAudio != 3);
                     break;
             }
         }

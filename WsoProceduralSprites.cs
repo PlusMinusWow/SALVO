@@ -684,17 +684,22 @@ namespace SALVO
         private static Sprite MakeBracketCorner(int size, float thickness)
         {
             var pixels = new Color32[size * size];
-            float armLen = size * 0.62f;
+            // Inset the L by a padding margin so the neon bloom fades out inside the texture
+            // instead of being cut flat at the sprite edges (made markers look clipped).
+            float pad = size * 0.20f;
+            float armLen = size * 0.78f;
             float half = thickness * 0.5f;
+            float cornerX = pad + half;
+            float cornerY = size - pad - half;
             for (int y = 0; y < size; y++)
             {
                 for (int x = 0; x < size; x++)
                 {
                     var p = new Vector2(x + 0.5f, y + 0.5f);
-                    // Top-left L-bracket (y near size, x near 0)
-                    float dTop = SdBox(p, new Vector2(armLen * 0.5f + 1f, size - 1f - half), new Vector2(armLen * 0.5f, half));
-                    float dLeft = SdBox(p, new Vector2(1f + half, size - 1f - armLen * 0.5f), new Vector2(half, armLen * 0.5f));
-                    pixels[y * size + x] = WhiteA(GlowFill(Mathf.Min(dTop, dLeft), 4.8f, 0.52f));
+                    // Top-left L-bracket: horizontal arm along the top, vertical arm down the left.
+                    float dTop = SdBox(p, new Vector2(cornerX + armLen * 0.5f, cornerY), new Vector2(armLen * 0.5f, half));
+                    float dLeft = SdBox(p, new Vector2(cornerX, cornerY - armLen * 0.5f), new Vector2(half, armLen * 0.5f));
+                    pixels[y * size + x] = WhiteA(GlowFill(Mathf.Min(dTop, dLeft), 4.2f, 0.52f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);

@@ -75,7 +75,6 @@ namespace SALVO
         private readonly Dictionary<PersistentID, LaserLockEntry> _laserLocks = new Dictionary<PersistentID, LaserLockEntry>(8);
         private readonly List<LaserLockUpdate> _laserLockUpdates = new List<LaserLockUpdate>(8);
         private readonly HashSet<PersistentID> _seenBuffer = new HashSet<PersistentID>();
-        private readonly HashSet<PersistentID> _mwsKnownIds = new HashSet<PersistentID>();
         private readonly HashSet<PersistentID> _losChecked = new HashSet<PersistentID>();
         private readonly Dictionary<PersistentID, ReasonStamp> _lastReasonByTarget = new Dictionary<PersistentID, ReasonStamp>(32);
         private readonly Dictionary<PersistentID, EngagementTagCache> _engagementTagCache = new Dictionary<PersistentID, EngagementTagCache>(32);
@@ -319,6 +318,7 @@ namespace SALVO
         public Unit HeldGunTarget => _heldGunTarget;
 
         private Unit _heldGunTarget;
+        private Unit _gunUiSelectedTarget;
         private WeaponStation _gunStation;
         private WeaponInfo _gunWeaponInfo;
         private bool _gunTargetAdded;
@@ -602,10 +602,11 @@ namespace SALVO
             {
                 if (_prevTotalReadyAmmo > 0 && totalReadyAmmo == 0)
                 {
+                    // Red transient notice replacing the game's out-of-ammo caption; the ribbon fades out on its own.
                     if (gunAmmo > 0)
-                        WsoUiEvents.Push(CalloutKind.Winchester, "GUN ONLY", "ТОЛЬКО ПУШКА", "MISSILES EMPTY", "РАКЕТЫ ПУСТЫ");
+                        WsoUiEvents.Push(CalloutKind.Winchester, "OUT OF AMMO", "НЕТ ПРИПАСОВ", "GUN ONLY", "ТОЛЬКО ПУШКА");
                     else
-                        WsoUiEvents.Push(CalloutKind.Winchester, "WINCHESTER", "БОЕКОМПЛЕКТ ПУСТ", "RTB TO REARM", "НА БАЗУ ЗА БК");
+                        WsoUiEvents.Push(CalloutKind.Winchester, "OUT OF AMMO", "НЕТ ПРИПАСОВ", "RTB TO REARM", "НА БАЗУ ЗА БК");
                 }
                 else if (_prevTotalReadyAmmo >= 0 && totalReadyAmmo >= _prevTotalReadyAmmo + 2)
                     WsoUiEvents.Push(CalloutKind.Rearmed, "REARMED", "ПЕРЕЗАРЯДКА", $"{totalReadyAmmo} READY", $"{totalReadyAmmo} ГОТОВО");
@@ -752,16 +753,10 @@ namespace SALVO
                     Unit mt = null;
                     if (!mi.targetID.NotValid) UnitRegistry.TryGetUnit(mi.targetID, out mt);
                     if (mt == null && MissileTargetField != null) mt = MissileTargetField.GetValue(mi) as Unit;
+                    // Exact lock fact only: a missile is a self-threat only while its REAL current
+                    // target is us. A missile that now targets nobody (spent / lost lock) or someone
+                    // else is never assumed to be flying at us.
                     bool targetsMe = (mt == ac);
-                    Vector3 mVelCheck = mi.rb != null ? mi.rb.linearVelocity : Vector3.zero;
-                    float mSpdCheck = mVelCheck.magnitude;
-                    if (!targetsMe && mt == null)
-                    {
-                        if (_mwsKnownIds.Contains(mi.persistentID))
-                            targetsMe = true;
-                        else if (dist < 4500f && mSpdCheck > 40f && Vector3.Dot(mVelCheck / mSpdCheck, (-toTarget) / Mathf.Max(1f, dist)) > 0.72f)
-                            targetsMe = true;
-                    }
                     bool targetsAlly = (mt != null && !targetsMe && mt.NetworkHQ == hq);
                     WeaponInfo mwi = null;
                     try { mwi = mi.GetWeaponInfo(); } catch { }
@@ -970,7 +965,12 @@ namespace SALVO
                     {
                         float needed = 999f;
                         try { needed = info.CalcAttacksNeeded(t); } catch { }
-                        if (float.IsNaN(needed) || float.IsInfinity(needed) || needed > (isMassBay ? 14f : 6f))
+                        // Bombs on hardened buildings (bunkers, shelters): the cap follows the bombs
+                        // actually carried, not a fixed 6, so a bunker isn't handed to the gun.
+                        float needCap = isMassBay ? 14f : 6f;
+                        if (info != null && (info.bomb || info.glideBomb || IsFlaglessDispenser(info)))
+                            needCap = Mathf.Max(needCap, Mathf.Min(24f, (float)totalMassBombAmmo));
+                        if (float.IsNaN(needed) || float.IsInfinity(needed) || needed > needCap)
                         { rejOpp++; continue; }
                     }
 
@@ -1016,6 +1016,7 @@ namespace SALVO
 
                     int effectiveLayers = Mathf.Max(tgtOverlaps, pathLayers);
                     int maxSalvo = ComputeMaxSalvo(t, cand.Category, info, meta, aaSalvoBonus, tgtOverlaps, pathLayers, isMassBay, learner, store, activePresetId);
+
                     // Laser lock already fired its planned salvo at this target: never exceed it while the lock lives.
                     if (needsLaser && _laserLocks.TryGetValue(t.persistentID, out var existingLaser) &&
                         existingLaser.HasFired && existingLaser.FiredCount >= maxSalvo)
@@ -1384,8 +1385,14 @@ namespace SALVO
                     // Zero-alloc 6-segment sampled trajectory terrain clearance for glide bombs
                     // and cluster carriers. Never use a straight-line LOS gate:
                     // only a real terrain intersection along the ballistic/glide flight arc rejects.
-                    if ((info.glideBomb || IsClusterCarrier(info)) &&
-                        !CheckTrajectoryTerrainClearance(acPos, ac.rb != null ? ac.rb.linearVelocity : acVelDir * acSpeed, t.transform.position, info, t.persistentID))
+                    bool trajDeferred = false;
+                    bool trajClear = true;
+                    if (info.glideBomb || IsClusterCarrier(info) || (info.bomb && !info.glideBomb))
+                        trajClear = CheckTrajectoryTerrainClearance(acPos, ac.rb != null ? ac.rb.linearVelocity : acVelDir * acSpeed, t.transform.position, info, t.persistentID,
+                            out trajDeferred, meta.PrefabMissile, meta.PrefabMass, meta.PrefabFinArea,
+                            ac.transform.forward, ac.GlobalPosition().y, t);
+                    if (trajDeferred) continue;
+                    if (!trajClear)
                     {
                         if (1 > bestCueLevel || (1 == bestCueLevel && cueRankVal > bestCueRank))
                         {
@@ -2346,6 +2353,7 @@ namespace SALVO
             _gunScanNoGun = _gunScanRange = _gunScanAngle = _gunScanLos = _gunScanInbound = 0;
             _inflightBuiltAt = -999f;
             _heldGunTarget = null;
+            _gunUiSelectedTarget = null;
             _gunStation = null;
             _gunWeaponInfo = null;
             _gunTargetAdded = false;

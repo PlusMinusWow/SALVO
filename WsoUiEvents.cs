@@ -28,6 +28,7 @@ namespace SALVO
         public readonly int Priority;
         public readonly float Time;
         public readonly bool IsIrAlert;
+        public readonly sbyte StateAudio; // 0 = other state cue, 1 = MP passive, 2 = armed, 3 = SAFE
 
         public TacticalCallout(
             CalloutKind kind,
@@ -37,7 +38,8 @@ namespace SALVO
             string subRu,
             int priority,
             float time,
-            bool isIrAlert = false)
+            bool isIrAlert = false,
+            sbyte stateAudio = 0)
         {
             Kind = kind;
             TitleEn = titleEn ?? "";
@@ -47,6 +49,7 @@ namespace SALVO
             Priority = priority;
             Time = time;
             IsIrAlert = isIrAlert;
+            StateAudio = stateAudio;
         }
     }
 
@@ -197,7 +200,8 @@ namespace SALVO
             string subEn,
             string subRu,
             int priority = -1,
-            bool isIrAlert = false)
+            bool isIrAlert = false,
+            sbyte stateAudio = 0)
         {
             int k = (int)kind;
             if (k < 0 || k >= KindCount) return;
@@ -249,7 +253,7 @@ namespace SALVO
             {
                 Used = true,
                 Seq = ++_nextSeq,
-                Callout = new TacticalCallout(kind, titleEn, titleRu, subEn, subRu, prio, now, isIrAlert)
+                Callout = new TacticalCallout(kind, titleEn, titleRu, subEn, subRu, prio, now, isIrAlert, stateAudio)
             };
             if (!wasUsed) _count++;
             if (separateIrCd) _lastIrAlertPushTime = now;

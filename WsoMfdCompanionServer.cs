@@ -88,9 +88,15 @@ namespace SALVO
         public void Stop()
         {
             _running = false;
-            try { _listener?.Stop(); } catch { }
+            var listener = _listener;
             _listener = null;
+            try { listener?.Stop(); } catch { }
+            var thread = _acceptThread;
             _acceptThread = null;
+            if (thread != null && thread.IsAlive && thread != Thread.CurrentThread)
+            {
+                try { thread.Join(1000); } catch { }
+            }
             while (_mainThreadQueue.TryDequeue(out _)) { }
         }
 
@@ -156,17 +162,17 @@ namespace SALVO
 
                     // Strict local-only origin gate: reject any foreign Origin before dispatch.
                     string origin = null;
+                    string host = null;
                     int headerEnd = req.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                     string headerBlock = headerEnd >= 0 ? req.Substring(0, headerEnd) : req;
                     string[] headerLines = headerBlock.Split('\n');
                     for (int li = 1; li < headerLines.Length; li++)
                     {
                         string line = headerLines[li].Trim();
-                        if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
-                        {
+                        if (origin == null && line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
                             origin = line.Substring(7).Trim();
-                            break;
-                        }
+                        else if (host == null && line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
+                            host = line.Substring(5).Trim();
                     }
                     if (origin != null &&
                         !string.Equals(origin, "http://127.0.0.1:7842", StringComparison.Ordinal) &&
@@ -178,14 +184,29 @@ namespace SALVO
 
                     if (method == "GET" && (path == "/" || path.StartsWith("/index", StringComparison.OrdinalIgnoreCase)))
                     {
+                        if (!IsAllowedHost(host))
+                        {
+                            WriteHttp(ns, "403 Forbidden", "text/plain", "forbidden");
+                            return;
+                        }
                         WriteHttp(ns, "200 OK", "text/html; charset=utf-8", HtmlPage);
                     }
                     else if (method == "GET" && path.StartsWith("/api/state", StringComparison.OrdinalIgnoreCase))
                     {
+                        if (!IsAllowedHost(host))
+                        {
+                            WriteHttp(ns, "403 Forbidden", "text/plain", "forbidden");
+                            return;
+                        }
                         WriteHttp(ns, "200 OK", "application/json; charset=utf-8", _latestStateJson);
                     }
                     else if (method == "POST" && path.StartsWith("/api/cmd", StringComparison.OrdinalIgnoreCase))
                     {
+                        if (!IsAllowedHost(host))
+                        {
+                            WriteHttp(ns, "403 Forbidden", "text/plain", "forbidden");
+                            return;
+                        }
                         int bodyIdx = req.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                         string body = bodyIdx >= 0 ? req.Substring(bodyIdx + 4) : "";
                         EnqueueCommand(body);
@@ -202,6 +223,13 @@ namespace SALVO
                 }
             }
             catch { }
+        }
+
+        private static bool IsAllowedHost(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return false;
+            return string.Equals(host, "127.0.0.1:7842", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(host, "localhost:7842", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void WriteHttp(NetworkStream ns, string status, string contentType, string body)

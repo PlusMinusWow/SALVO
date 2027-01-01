@@ -118,7 +118,7 @@ namespace SALVO
         public const string BrandName = "SALVO+";
         public const string HudCallsign = "SALVO+";
         public const string AuthorTag = "by PlusMinus";
-        public const string VersionTag = "v1.0.1";
+        public const string VersionTag = "v1.0.8";
 
         // =====================================================================
         // 5-Color Semantic Avionics Palette
