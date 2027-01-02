@@ -25,8 +25,8 @@ namespace SALVO
         private TMP_Text _sLabelsHdr, _sLabelsMilTxt, _sLabelsPlnTxt;
         private Image _sLabelsMilBg, _sLabelsMilBd, _sLabelsPlnBg, _sLabelsPlnBd;
 
-        private TMP_Text _sStreakTxt, _sFeedTxt, _sVanillaFeedTxt;
-        private Image _sStreakBg, _sStreakBd, _sFeedBg, _sFeedBd, _sVanillaFeedBg, _sVanillaFeedBd;
+        private TMP_Text _sStreakTxt, _sFeedTxt, _sVanillaFeedTxt, _sSensorTxt;
+        private Image _sStreakBg, _sStreakBd, _sFeedBg, _sFeedBd, _sVanillaFeedBg, _sVanillaFeedBd, _sSensorBg, _sSensorBd;
 
         private TMP_Text _sHudPosLbl, _sHudTopTxt, _sHudBotTxt;
         private Image _sHudTopBg, _sHudTopBd, _sHudBotBg, _sHudBotBd;
@@ -201,8 +201,8 @@ namespace SALVO
             WsoTheme.SetRect(ovCard.GetComponent<RectTransform>(), 0f, 542f, LeftW, 46f);
 
             var strBtn = CreateChamferCard(ovCard.transform, "StreakTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sStreakBg, out _sStreakBd);
-            WsoTheme.SetRect(strBtn.GetComponent<RectTransform>(), 12f, 6f, 178f, 34f);
-            _sStreakTxt = MakeText(strBtn.transform, "Txt", "STREAK: ON", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            WsoTheme.SetRect(strBtn.GetComponent<RectTransform>(), 10f, 6f, 132f, 34f);
+            _sStreakTxt = MakeText(strBtn.transform, "Txt", "STREAK: ON", 10.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             StretchFill(_sStreakTxt.rectTransform, 3f, 0f, -3f, 0f);
             AttachClick(strBtn, () =>
             {
@@ -213,8 +213,8 @@ namespace SALVO
             });
 
             var kfBtn = CreateChamferCard(ovCard.transform, "FeedTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sFeedBg, out _sFeedBd);
-            WsoTheme.SetRect(kfBtn.GetComponent<RectTransform>(), 199f, 6f, 178f, 34f);
-            _sFeedTxt = MakeText(kfBtn.transform, "Txt", "KILLFEED: ON", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            WsoTheme.SetRect(kfBtn.GetComponent<RectTransform>(), 150f, 6f, 132f, 34f);
+            _sFeedTxt = MakeText(kfBtn.transform, "Txt", "KILLFEED: ON", 10.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             StretchFill(_sFeedTxt.rectTransform, 3f, 0f, -3f, 0f);
             AttachClick(kfBtn, () =>
             {
@@ -225,14 +225,26 @@ namespace SALVO
             });
 
             var vfBtn = CreateChamferCard(ovCard.transform, "VanillaFeedTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sVanillaFeedBg, out _sVanillaFeedBd);
-            WsoTheme.SetRect(vfBtn.GetComponent<RectTransform>(), 386f, 6f, 178f, 34f);
-            _sVanillaFeedTxt = MakeText(vfBtn.transform, "Txt", "GAME FEED: ON", 11.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            WsoTheme.SetRect(vfBtn.GetComponent<RectTransform>(), 290f, 6f, 132f, 34f);
+            _sVanillaFeedTxt = MakeText(vfBtn.transform, "Txt", "GAME FEED: ON", 10.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             StretchFill(_sVanillaFeedTxt.rectTransform, 3f, 0f, -3f, 0f);
             AttachClick(vfBtn, () =>
             {
                 bool hideCur = GetHideVanillaKillFeed != null && GetHideVanillaKillFeed();
                 SetHideVanillaKillFeed?.Invoke(!hideCur);
                 _audio?.PlayToggle(hideCur);
+                _dirty = true;
+            });
+
+            var srBtn = CreateChamferCard(ovCard.transform, "SensorRingsTog", WsoTheme.CarbonVoid, WsoTheme.FrameMuted, out _sSensorBg, out _sSensorBd);
+            WsoTheme.SetRect(srBtn.GetComponent<RectTransform>(), 430f, 6f, 136f, 34f);
+            _sSensorTxt = MakeText(srBtn.transform, "Txt", "SENSOR: ON", 10.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            StretchFill(_sSensorTxt.rectTransform, 3f, 0f, -3f, 0f);
+            AttachClick(srBtn, () =>
+            {
+                bool cur = GetShowOwnSensorRings == null || GetShowOwnSensorRings();
+                SetShowOwnSensorRings?.Invoke(!cur);
+                _audio?.PlayToggle(!cur);
                 _dirty = true;
             });
 
@@ -522,6 +534,15 @@ namespace SALVO
                 _sVanillaFeedBd.color = gameFeedOn ? acc : WsoTheme.FrameMuted;
                 _sVanillaFeedTxt.text = ru ? (gameFeedOn ? "\u0418\u0413\u0420. \u0424\u0418\u0414: \u0412\u041A\u041B" : "\u0418\u0413\u0420. \u0424\u0418\u0414: \u0412\u042B\u041A\u041B") : (gameFeedOn ? "GAME FEED: ON" : "GAME FEED: OFF");
                 _sVanillaFeedTxt.color = gameFeedOn ? WsoTheme.TextPrimary : WsoTheme.TextSub;
+            }
+
+            if (_sSensorTxt != null)
+            {
+                bool srOn = GetShowOwnSensorRings == null || GetShowOwnSensorRings();
+                _sSensorBg.color = srOn ? wash : WsoTheme.CarbonVoid;
+                _sSensorBd.color = srOn ? acc : WsoTheme.FrameMuted;
+                _sSensorTxt.text = ru ? (srOn ? "ОБЗОР: ВКЛ" : "ОБЗОР: ВЫКЛ") : (srOn ? "SENSOR: ON" : "SENSOR: OFF");
+                _sSensorTxt.color = srOn ? WsoTheme.TextPrimary : WsoTheme.TextSub;
             }
 
             _sHintHdr.text = ru ? "СПРАВКА ПО УПРАВЛЕНИЮ" : "CONTROLS REFERENCE";

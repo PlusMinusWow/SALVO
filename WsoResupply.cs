@@ -112,6 +112,7 @@ namespace SALVO
                 {
                     var ws = ac.weaponStations[i];
                     if (ws == null || ws.WeaponInfo == null) continue;
+                    try { ws.AccountAmmo(); } catch { }
                     if (ws.Ammo > 0 && WsoFireControl.IsUsableWeapon(ws.WeaponInfo)) { hasOrdnance = true; break; }
                 }
                 if (!hasOrdnance)

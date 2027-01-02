@@ -118,22 +118,22 @@ namespace SALVO
         public const string BrandName = "SALVO+";
         public const string HudCallsign = "SALVO+";
         public const string AuthorTag = "by PlusMinus";
-        public const string VersionTag = "v1.0.8";
+        public const string VersionTag = "v1.0.9";
 
         // =====================================================================
         // 5-Color Semantic Avionics Palette
         // (Original Green / Threat Red / Combat Orange / EW Purple / Tactical Blue)
         // =====================================================================
 
-        // Surfaces (smoked translucent laminated cockpit glass native to Nuclear Option)
-        public static readonly Color CarbonVoid    = new Color(0.043f, 0.051f, 0.059f, 0.88f); // #0B0D0F (opaque inner wells)
+        // Surfaces (near-opaque smoked cockpit laminate: sky/behind-cockpit never bleeds through MFD)
+        public static readonly Color CarbonVoid    = new Color(0.043f, 0.051f, 0.059f, 0.97f); // #0B0D0F (opaque inner wells)
         public static readonly Color ModalSolid    = new Color(0.043f, 0.051f, 0.059f, 0.98f); // #0B0D0F (opaque modal popup backing)
-        public static readonly Color CarbonGlass   = new Color(0.055f, 0.067f, 0.078f, 0.68f); // #0E1114 translucent frosted glass
-        public static readonly Color HudGlass      = new Color(0.055f, 0.067f, 0.078f, 0.86f); // #0E1114
-        public static readonly Color ScrimBackdrop = new Color(0.018f, 0.022f, 0.026f, 0.20f); // let live world breathe behind MFD
-        public static readonly Color GunmetalPanel = new Color(0.075f, 0.090f, 0.102f, 0.74f); // #13171A
-        public static readonly Color GunmetalCard  = new Color(0.095f, 0.114f, 0.129f, 0.74f); // #181D21
-        public static readonly Color GunmetalElev  = new Color(0.145f, 0.173f, 0.192f, 0.94f); // #252C31
+        public static readonly Color CarbonGlass   = new Color(0.055f, 0.067f, 0.078f, 0.97f); // #0E1114 (opaque MFD window glass)
+        public static readonly Color HudGlass      = new Color(0.055f, 0.067f, 0.078f, 0.97f); // #0E1114
+        public static readonly Color ScrimBackdrop = new Color(0.015f, 0.022f, 0.032f, 0.88f); // full-screen dark MFD scrim
+        public static readonly Color GunmetalPanel = new Color(0.075f, 0.090f, 0.102f, 0.97f); // #13171A
+        public static readonly Color GunmetalCard  = new Color(0.095f, 0.114f, 0.129f, 0.97f); // #181D21
+        public static readonly Color GunmetalElev  = new Color(0.145f, 0.173f, 0.192f, 0.97f); // #252C31
 
         // Borders (restrained tactical steel hairlines)
         public static readonly Color Hairline   = new Color(0.730f, 0.776f, 0.761f, 0.14f);

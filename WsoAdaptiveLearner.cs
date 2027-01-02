@@ -21,7 +21,7 @@ namespace SALVO
     //     * Bayesian Win-Rate Preference (0.70x..1.35x) -> weapons that actually work best in YOUR hands naturally win priority!
     //     * Friendly-Kill Filter -> discards episodes where an ally killed the target before our ordnance arrived.
     //     * Cluster Munition Support (GBM-500LR / CBO-400) -> credits nearby kills from submunitions accurately.
-    // - Saves personal profile to Documents/SALVO/salvo_adaptive_profile.txt across all sessions.
+    // - Saves personal profile to <mod folder>/data/salvo_adaptive_profile.txt across all sessions.
     public sealed class WsoAdaptiveLearner
     {
         private static readonly FieldInfo DamageCreditField =
@@ -478,12 +478,12 @@ namespace SALVO
         {
             if (!string.IsNullOrEmpty(missileKey) && _ecmRules.TryGetValue(missileKey, out var r))
             {
-                triggerDistM = Mathf.Clamp(r.TriggerDistM, 3200f, 18000f);
-                triggerTtiS = Mathf.Clamp(r.TriggerTtiS, 3.5f, 16.0f);
+                triggerDistM = Mathf.Clamp(r.TriggerDistM, 1800f, 11000f);
+                triggerTtiS = Mathf.Clamp(r.TriggerTtiS, 2.2f, 10.0f);
                 return;
             }
-            triggerDistM = 7500f;
-            triggerTtiS = 8.0f;
+            triggerDistM = 4200f;
+            triggerTtiS = 4.6f;
         }
 
         public void RecordEcmOutcome(string missileKey, bool evaded, float minDistM)
@@ -492,30 +492,42 @@ namespace SALVO
             string k = missileKey.Trim();
             if (!_ecmRules.TryGetValue(k, out var r))
             {
-                r = new EcmRule();
+                r = new EcmRule { TriggerDistM = 4200f, TriggerTtiS = 4.6f };
                 _ecmRules[k] = r;
             }
             if (evaded)
             {
                 r.Evades++;
-                if (minDistM >= 3500f)
+                if (minDistM >= 2200f)
                 {
-                    r.TriggerDistM = Mathf.Clamp(r.TriggerDistM * 0.94f, 3200f, 18000f);
-                    r.TriggerTtiS = Mathf.Clamp(r.TriggerTtiS * 0.94f, 3.5f, 16.0f);
+                    r.TriggerDistM = Mathf.Clamp(r.TriggerDistM * 0.94f, 1800f, 11000f);
+                    r.TriggerTtiS = Mathf.Clamp(r.TriggerTtiS * 0.94f, 2.2f, 10.0f);
                 }
-                else if (minDistM < 2800f)
+                else if (minDistM < 1400f)
                 {
-                    r.TriggerDistM = Mathf.Clamp(r.TriggerDistM * 1.12f, 3200f, 18000f);
-                    r.TriggerTtiS = Mathf.Clamp(r.TriggerTtiS * 1.12f, 3.5f, 16.0f);
+                    r.TriggerDistM = Mathf.Clamp(r.TriggerDistM * 1.14f, 1800f, 11000f);
+                    r.TriggerTtiS = Mathf.Clamp(r.TriggerTtiS * 1.14f, 2.2f, 10.0f);
                 }
             }
             else
             {
                 r.Hits++;
-                r.TriggerDistM = Mathf.Clamp(r.TriggerDistM * 1.22f, 3200f, 18000f);
-                r.TriggerTtiS = Mathf.Clamp(r.TriggerTtiS * 1.22f, 3.5f, 16.0f);
+                r.TriggerDistM = Mathf.Clamp(r.TriggerDistM * 1.22f, 1800f, 11000f);
+                r.TriggerTtiS = Mathf.Clamp(r.TriggerTtiS * 1.22f, 2.2f, 10.0f);
             }
             _dirty = true;
+        }
+
+        // Adaptive bomb release tolerance scale (0.75..1.85): starts conservative (1.0), widens
+        // as real hits prove earlier releases still score, tightens back down after misses.
+        public float GetBombToleranceScale(string weaponKey, TargetCategory cat, int effectiveLayers)
+        {
+            if (string.IsNullOrEmpty(weaponKey)) return 1.0f;
+            if (!_entries.TryGetValue(MakeKey(weaponKey, cat, effectiveLayers), out var e)) return 1.0f;
+            int total = e.Kills + e.Fails;
+            if (total < 2) return 1.0f;
+            float hitRate = (e.Kills + 1.5f) / (total + 3.0f);
+            return Mathf.Clamp(0.55f + hitRate * 1.35f, 0.75f, 1.85f);
         }
 
         // Bayesian personal weapon effectiveness multiplier (0.70..1.35):

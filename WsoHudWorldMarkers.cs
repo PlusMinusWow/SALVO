@@ -9,6 +9,13 @@ namespace SALVO
 {
     public sealed partial class WsoCombatHud
     {
+        private static readonly Color SpotSeenCol = new Color(0.28f, 0.96f, 0.74f, 0.84f);
+        private static readonly Color SpotHarmlessCol = new Color(0.68f, 0.74f, 0.78f, 0.70f);
+        private readonly List<Unit> _convoyScratch = new List<Unit>(16);
+        private readonly List<int> _framedConvoys = new List<int>(16);
+        private const float StandardHalfSpan = 16f;
+        private const float StandardArmSize = 13f;
+
         // =====================================================================
         // Builders
         // =====================================================================
@@ -179,7 +186,8 @@ namespace SALVO
                 lbl.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
                 lbl.rectTransform.pivot = new Vector2(0f, 0.5f);
                 lbl.rectTransform.anchoredPosition = new Vector2(0f, 0f);
-                lbl.rectTransform.sizeDelta = new Vector2(112f, 14f);
+                lbl.rectTransform.sizeDelta = new Vector2(152f, 14f);
+                ApplyWorldTextLegibility(lbl);
 
                 go.SetActive(false);
                 _brackets[i] = new LockBracketSlot
@@ -238,7 +246,8 @@ namespace SALVO
             _plannedLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _plannedLabel.rectTransform.pivot = new Vector2(0f, 0.5f);
             _plannedLabel.rectTransform.anchoredPosition = new Vector2(41f, 0f);
-            _plannedLabel.rectTransform.sizeDelta = new Vector2(122f, 14f);
+            _plannedLabel.rectTransform.sizeDelta = new Vector2(152f, 14f);
+            ApplyWorldTextLegibility(_plannedLabel);
 
             // Explicit "! <reason>" line cleanly above vanilla unit name (+20px).
             _plannedReasonLabel = TrackText(WsoTheme.CreateText(_plannedRoot.transform, "Why", "", 10f, WsoTheme.WorldAmber, TextAlignmentOptions.Center, _font));
@@ -249,6 +258,7 @@ namespace SALVO
             _plannedReasonLabel.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             _plannedReasonLabel.rectTransform.anchoredPosition = new Vector2(0f, 36f);
             _plannedReasonLabel.rectTransform.sizeDelta = new Vector2(122f, 14f);
+            ApplyWorldTextLegibility(_plannedReasonLabel);
             _plannedReasonLabel.gameObject.SetActive(false);
 
             _plannedRoot.SetActive(false);
@@ -275,17 +285,17 @@ namespace SALVO
 
             _zoneRoot.SetActive(false);
 
-            // Spotted-target mini-dots: 7x7 pure disc, ZERO pill / shadow / outline / text / pulse.
-            Sprite spotSp = WsoProceduralSprites.Circle;
+            // Spotted-target mini ticks: crisp hollow diamond (seen) / slashed circle (harmless), ZERO pill / text / pulse.
+            Sprite spotSp = WsoProceduralSprites.SpotSeen;
             for (int i = 0; i < SpotDotPoolSize; i++)
             {
-                var dot = WsoTheme.CreateImage(_worldOverlayRoot.transform, "SpotDot_" + i, spotSp, WsoTheme.WorldPhosphor, false);
+                var dot = WsoTheme.CreateImage(_worldOverlayRoot.transform, "SpotDot_" + i, spotSp, SpotSeenCol, false);
                 dot.raycastTarget = false;
                 var drt = dot.rectTransform;
                 drt.anchorMin = new Vector2(0.5f, 0.5f);
                 drt.anchorMax = new Vector2(0.5f, 0.5f);
                 drt.pivot = new Vector2(0.5f, 0.5f);
-                drt.sizeDelta = new Vector2(7f, 7f);
+                drt.sizeDelta = new Vector2(10f, 10f);
                 drt.localScale = Vector3.one;
                 dot.gameObject.SetActive(false);
                 _spotDots[i] = dot;
@@ -320,6 +330,7 @@ namespace SALVO
                 rLbl.rectTransform.pivot = new Vector2(0f, 0.5f);
                 rLbl.rectTransform.anchoredPosition = new Vector2(-11f, 0f);
                 rLbl.rectTransform.sizeDelta = new Vector2(54f, 14f);
+                ApplyWorldTextLegibility(rLbl);
 
                 rgo.SetActive(false);
                 _resupplyTags[i] = new ResupplyTagSlot
@@ -398,7 +409,8 @@ namespace SALVO
                 srt.anchorMax = new Vector2(0.5f, 0.5f);
                 srt.pivot = slotPivot[si];
                 srt.anchoredPosition = slotPos[si];
-                srt.sizeDelta = new Vector2(72f, 14f);
+                srt.sizeDelta = new Vector2(96f, 14f);
+                ApplyWorldTextLegibility(st);
                 st.gameObject.SetActive(false);
                 _noseFocusSlots[si] = st;
                 _noseFocusLastText[si] = null;
@@ -406,6 +418,21 @@ namespace SALVO
             _noseFocusRoot.SetActive(false);
 
             _worldOverlayRoot.SetActive(false);
+        }
+
+        // Subtle dark TMP outline keeps bright world-marker text crisp over white clouds (zero background box).
+        private static void ApplyWorldTextLegibility(TMP_Text t)
+        {
+            if (t == null) return;
+            try
+            {
+                t.outlineWidth = 0.16f;
+                t.outlineColor = new Color32(6, 10, 14, 225);
+            }
+            catch
+            {
+                // Font material may lack an outline sub-mesh; leave plain crisp text.
+            }
         }
 
         private void HideSpotDots()
@@ -442,6 +469,7 @@ namespace SALVO
                 case WsoFireControl.TargetHoldReason.Salvo:    return ru ? "ЗАЛП" : "SALVO";
                 case WsoFireControl.TargetHoldReason.Laser:    return ru ? "ЛАЗЕР" : "LASER";
                 case WsoFireControl.TargetHoldReason.Armor:    return ru ? "БРОНЯ" : "ARMOR";
+                case WsoFireControl.TargetHoldReason.Speed:    return ru ? "СКОРОСТЬ" : "SPEED";
                 default: return "";
             }
         }
@@ -499,7 +527,8 @@ namespace SALVO
 
             Color mainCol = nf.ReadyToFire
                 ? WsoTheme.WorldPhosphor
-                : (nf.HoldReason == WsoFireControl.TargetHoldReason.Terrain || nf.HoldReason == WsoFireControl.TargetHoldReason.NoAmmo
+                : (nf.HoldReason == WsoFireControl.TargetHoldReason.Terrain || nf.HoldReason == WsoFireControl.TargetHoldReason.NoAmmo ||
+                   nf.HoldReason == WsoFireControl.TargetHoldReason.Speed
                     ? WsoTheme.WorldAmber
                     : WsoTheme.WorldBlue);
             Color bracketCol = new Color(mainCol.r, mainCol.g, mainCol.b, 0.78f);
@@ -562,6 +591,7 @@ namespace SALVO
             _placedTagCount = 0;
             _reqCount = 0;
             _overflowBinCount = 0;
+            _framedConvoys.Clear();
             int incomingCount = 0;
             int activeUsed = 0;
             int ewUsed = 0;
@@ -742,8 +772,9 @@ namespace SALVO
             }
             if (!combatSuppressResupply && showResupply && resupply != null && resupply.Providers != null && resupply.Providers.Count > 0)
             {
-                int provCap = Mathf.Clamp(resupply.MaxDisplayedMarkers, 0, ResupplyTagPoolSize);
-                for (int i = 0; i < resupply.Providers.Count && resupplyUsed < provCap; i++)
+                int provBudget = Mathf.Clamp(resupply.MaxDisplayedMarkers, 1, ResupplyTagPoolSize);
+                int provEnd = Mathf.Min(ResupplyTagPoolSize, resupplyUsed + provBudget);
+                for (int i = 0; i < resupply.Providers.Count && resupplyUsed < provEnd; i++)
                 {
                     var prov = resupply.Providers[i];
                     if (prov.Unit == null || prov.Unit.disabled) continue;
@@ -837,9 +868,10 @@ namespace SALVO
                     if (!dot.gameObject.activeSelf) dot.gameObject.SetActive(true);
                     dot.rectTransform.anchoredPosition = dotPt;
                     dot.rectTransform.localScale = Vector3.one;
-                    dot.color = fc.IsUnitEmptyEnemy(su)
-                        ? new Color(WsoTheme.TextMuted.r, WsoTheme.TextMuted.g, WsoTheme.TextMuted.b, 0.45f)
-                        : new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.72f);
+                    bool harmless = fc.IsHarmlessEnemy(su);
+                    Sprite useSp = harmless ? WsoProceduralSprites.SpotHarmless : WsoProceduralSprites.SpotSeen;
+                    if (dot.sprite != useSp) dot.sprite = useSp;
+                    dot.color = harmless ? SpotHarmlessCol : SpotSeenCol;
                     spotUsed++;
                 }
             }
@@ -925,7 +957,70 @@ namespace SALVO
                 if (!_pendingTagCrowded && req.IsIncoming)
                     label = IncomingLabel(slotIdx, in req);
 
-                SetBracketSlot(slotIdx, req.Pt, req.TargetId, req.Col, req.Symbol, label, _pendingTagCrowded ? null : req.ReasonTag, compact);
+                // Whole-convoy framing: one frame per convoy, observed live members only, never on JAM marks.
+                ref var slot = ref _brackets[slotIdx];
+                Vector2 bracketPt = req.Pt;
+                string convoySuffix = null;
+                bool convoyFramed = false;
+                if (fc != null && req.Tier != 2 &&
+                    fc.TryGetConvoyId(req.TargetId, out int convoyId) &&
+                    !_framedConvoys.Contains(convoyId))
+                {
+                    int convoyN = fc.CopyConvoyMembers(req.TargetId, _convoyScratch);
+                    if (convoyN >= 2)
+                    {
+                        float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+                        int vis = 0;
+                        for (int ci = 0; ci < convoyN; ci++)
+                        {
+                            Unit mu = _convoyScratch[ci];
+                            if (mu == null || mu.disabled) continue;
+                            if (!TryProjectToCanvas(cam, mu.transform.position, sw, sh, out Vector2 mp)) continue;
+                            if (mp.x < minX) minX = mp.x;
+                            if (mp.x > maxX) maxX = mp.x;
+                            if (mp.y < minY) minY = mp.y;
+                            if (mp.y > maxY) maxY = mp.y;
+                            vis++;
+                        }
+                        if (vis >= 2)
+                        {
+                            float halfW = Mathf.Clamp((maxX - minX) * 0.5f + 16f, 18f, 140f);
+                            float halfH = Mathf.Clamp((maxY - minY) * 0.5f + 14f, 16f, 90f);
+                            bracketPt = new Vector2((minX + maxX) * 0.5f, (minY + maxY) * 0.5f);
+                            PositionFourCornerBracket(slot.Corners, halfW, halfH, 13f);
+                            _pendingTagAlign = 0;
+                            if (!compact) _pendingTagOffset = new Vector2(halfW + 10f, 0f);
+                            convoyFramed = true;
+                            _framedConvoys.Add(convoyId);
+                            if (!compact && !_pendingTagCrowded)
+                            {
+                                if (slot.LastConvoyCount != convoyN || slot.LastConvoyRu != ru)
+                                {
+                                    slot.LastConvoyCount = convoyN;
+                                    slot.LastConvoyRu = ru;
+                                    slot.LastConvoySuffix = ru
+                                        ? "\u041A\u041E\u041D\u0412\u041E\u0419 x" + convoyN
+                                        : "CONVOY x" + convoyN;
+                                }
+                                convoySuffix = slot.LastConvoySuffix;
+                            }
+                        }
+                    }
+                }
+                if (!convoyFramed)
+                {
+                    // Pooled slots never stay stretched after the convoy dies or leaves view.
+                    PositionFourCornerBracket(slot.Corners, StandardHalfSpan, StandardHalfSpan, StandardArmSize);
+                    if (slot.LastConvoyCount != 0 || slot.LastConvoySuffix != null)
+                    {
+                        slot.LastConvoyCount = 0;
+                        slot.LastConvoySuffix = null;
+                        slot.LastConvoyRu = false;
+                    }
+                }
+
+                SetBracketSlot(slotIdx, bracketPt, req.TargetId, req.Col, req.Symbol, label,
+                    _pendingTagCrowded ? null : req.ReasonTag, compact, convoySuffix);
             }
 
             // Recycle every slot that this frame's reqs did not claim.
@@ -1237,7 +1332,8 @@ namespace SALVO
             return label;
         }
 
-        private void SetBracketSlot(int idx, Vector2 localPt, PersistentID targetId, Color col, Sprite symbol, string label, string reasonTag, bool compact = false)
+        private void SetBracketSlot(int idx, Vector2 localPt, PersistentID targetId, Color col, Sprite symbol, string label,
+            string reasonTag, bool compact = false, string convoySuffix = null)
         {
             ref var slot = ref _brackets[idx];
             if (!slot.Root.activeSelf) slot.Root.SetActive(true);
@@ -1302,14 +1398,19 @@ namespace SALVO
             string baseLabel = label;
             bool hasReason = !string.IsNullOrEmpty(reasonTag);
             if (!string.Equals(slot.LastBaseLabel, baseLabel, StringComparison.Ordinal) ||
-                !string.Equals(slot.LastReasonTag, reasonTag, StringComparison.Ordinal))
+                !string.Equals(slot.LastReasonTag, reasonTag, StringComparison.Ordinal) ||
+                !string.Equals(slot.LastTagConvoySuffix, convoySuffix, StringComparison.Ordinal))
             {
                 slot.LastBaseLabel = baseLabel;
                 slot.LastReasonTag = reasonTag;
+                slot.LastTagConvoySuffix = convoySuffix;
                 // Reason first so a truncated tag can never hide the "! <why>" marker.
                 if (!hasReason) slot.LastComposedLabel = baseLabel;
                 else if (string.IsNullOrEmpty(baseLabel)) slot.LastComposedLabel = reasonTag;
                 else slot.LastComposedLabel = reasonTag + " " + baseLabel;
+                if (!string.IsNullOrEmpty(convoySuffix))
+                    slot.LastComposedLabel = string.IsNullOrEmpty(slot.LastComposedLabel)
+                        ? convoySuffix : slot.LastComposedLabel + " " + convoySuffix;
             }
             string composedLabel = slot.LastComposedLabel;
             if (!string.Equals(slot.LastText, composedLabel, StringComparison.Ordinal) || slot.LastAlign != _pendingTagAlign)

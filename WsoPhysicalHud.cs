@@ -49,7 +49,8 @@ namespace SALVO
         private Color _cWpnCol;
 
         private bool _cEwValid;
-        private int _cEwAam, _cEwGun, _cEwPct, _cEwTag;
+        private int _cEwAam, _cEwGun, _cEwPct, _cEwTag, _cEwReserve;
+        private string _cEwPreset;
         private bool _cEwRu, _cEwPlain;
         private string _cEwStr = "";
 
@@ -191,13 +192,16 @@ namespace SALVO
                 int ewTagNow = ew == null ? 0 : ((ew.LaserActive && ew.JamPodActive) ? 3 : (ew.JamPodActive ? 2 : (ew.LaserActive ? 1 : 0)));
                 int pctNow = ew != null ? Mathf.RoundToInt(Mathf.Clamp01(ew.PowerCharge01) * 100f) : 100;
                 if (!_cEwValid || _cEwAam != aamNow || _cEwGun != gunAmmoNow || _cEwPct != pctNow ||
-                    _cEwTag != ewTagNow || _cEwRu != ru || _cEwPlain != plain)
+                    _cEwTag != ewTagNow || _cEwReserve != reserveAam || _cEwPreset != activePresetId ||
+                    _cEwRu != ru || _cEwPlain != plain)
                 {
                     _cEwStr = FormatEwAmmoLine(ac, def, ew, fc, store, activePresetId, reserveAam, ru, plain, accCol, out _);
                     _cEwAam = aamNow;
                     _cEwGun = gunAmmoNow;
                     _cEwPct = pctNow;
                     _cEwTag = ewTagNow;
+                    _cEwReserve = reserveAam;
+                    _cEwPreset = activePresetId;
                     _cEwRu = ru;
                     _cEwPlain = plain;
                     _cEwValid = true;

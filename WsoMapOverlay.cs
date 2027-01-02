@@ -68,6 +68,7 @@ namespace SALVO
         private float _nextHeatScan;
         private float _nextSync;
         private Sprite _ringSprite;
+        private Sprite _thinRingSprite;
         private Sprite _heatSprite;
         private Transform _lastParent;
         private FactionHQ _lastHq;
@@ -75,6 +76,11 @@ namespace SALVO
         private float _lastM2px = -1f;
         private AaRingsMode _ringsMode = AaRingsMode.AllWithHeat;
         private bool _visualHidden;
+        private bool _showOwnSensorRings;
+        private Aircraft _sensorAc;
+        private Image _sensorSmallImg, _sensorLargeImg;
+        private TextMeshProUGUI _sensorSmallLbl, _sensorLargeLbl;
+        private string _sensorSmallTxt = "", _sensorLargeTxt = "";
 
         // Hides every map visual immediately; scanning/Bubbles keep updating on the next Update().
         public void SetVisualHidden(bool hidden)
@@ -87,6 +93,7 @@ namespace SALVO
                 HideZoneRing();
                 HideAllHeat();
                 HideAllResupplyMap();
+                HideOwnSensorRings();
             }
         }
 
@@ -94,9 +101,11 @@ namespace SALVO
         private static readonly Color AaRingCol  = new Color(1.0f, 0.60f, 0.18f, 0.18f);
 
         public void Update(Aircraft ac, bool showRings, AaRingsMode ringsMode = AaRingsMode.AllWithHeat,
-            WsoResupply resupply = null, bool showResupply = false, bool ru = false)
+            WsoResupply resupply = null, bool showResupply = false, bool ru = false, bool showOwnSensorRings = false)
         {
             _ringsMode = ringsMode;
+            _showOwnSensorRings = showOwnSensorRings && !_visualHidden;
+            _sensorAc = ac;
             if (_visualHidden)
             {
                 showRings = false;
@@ -115,6 +124,7 @@ namespace SALVO
                 HideZoneRing();
                 HideAllHeat();
                 HideAllResupplyMap();
+                HideOwnSensorRings();
                 return;
             }
 
@@ -140,7 +150,6 @@ namespace SALVO
             if (!showRings)
             {
                 HideAllRings();
-                HideZoneRing();
                 HideAllHeat();
             }
             else if (Time.time >= _nextHeatScan)
@@ -152,12 +161,17 @@ namespace SALVO
             if (!showResupply || resupply == null)
                 HideAllResupplyMap();
 
-            if (!showRings && (!showResupply || resupply == null))
+            if (!showRings && (!showResupply || resupply == null) && !_zoneDisplayOn && !_showOwnSensorRings)
+            {
+                HideZoneRing();
+                HideOwnSensorRings();
                 return;
+            }
 
             var dm = DynamicMap.i;
+            float curFactor = dm != null ? (dm.mapDisplayFactor > 0.0001f ? dm.mapDisplayFactor : dm.MetersToPixels()) : 0f;
             bool mapStateChanged = DynamicMap.mapMaximized != _lastMapMaximized ||
-                (dm != null && Mathf.Abs(dm.MetersToPixels() - _lastM2px) > 0.0005f);
+                (dm != null && Mathf.Abs(curFactor - _lastM2px) > 0.0005f);
 
             // Throttle UI updates to 5 Hz on unscaledTime (or immediate on zoom/maximize) so paused zoomed maps stay crisp!
             if (mapStateChanged || Time.unscaledTime >= _nextSync)
@@ -223,16 +237,19 @@ namespace SALVO
                     UnityEngine.Object.Destroy(_zoneRingImg.gameObject);
                     _zoneRingImg = null;
                 }
+                DestroyOwnSensorObjects();
                 _lastParent = parent;
                 _lastM2px = -1f;
             }
 
-            float m2px = dm.MetersToPixels();
+            // Native DynamicMap.mapDisplayFactor matches UnitMapIcon.UpdateIcon localPosition 1:1 on both minimap and 2D map.
+            float m2px = dm.mapDisplayFactor > 0.0001f ? dm.mapDisplayFactor : dm.MetersToPixels();
             _lastM2px = m2px;
+            if ((showRings || _zoneDisplayOn) && _ringSprite == null) _ringSprite = BuildCrispRingSprite(512);
+            if (_showOwnSensorRings && _thinRingSprite == null) _thinRingSprite = BuildThinRingSprite(1024);
 
             if (showRings)
             {
-                if (_ringSprite == null) _ringSprite = BuildCrispRingSprite(512);
                 if (m2px <= 0.0001f)
                 {
                     HideAllRings();
@@ -255,9 +272,11 @@ namespace SALVO
                         if (!img.gameObject.activeSelf) img.gameObject.SetActive(true);
                         RectTransform rt = img.rectTransform;
 
-                        Vector3 targetPos = icon.transform.position;
-                        if ((rt.position - targetPos).sqrMagnitude > 2.0f)
-                            rt.position = targetPos;
+                        // infoLayer local coordinates: exact on both rotated minimap and zoomed 2D map.
+                        GlobalPosition gp = b.Unit.GlobalPosition();
+                        Vector3 targetPos = new Vector3(gp.x * m2px, gp.z * m2px, 0f);
+                        if ((rt.localPosition - targetPos).sqrMagnitude > 1.0f)
+                            rt.localPosition = targetPos;
 
                         // Convert meters to DynamicMap local units (only dirty RectTransform when size actually changed!)
                         float diam = b.RangeMeters * m2px * 2f;
@@ -279,9 +298,19 @@ namespace SALVO
 
                     if (_ringsMode == AaRingsMode.AllWithHeat) SyncHeatZones(parent, m2px);
                     else HideAllHeat();
-
-                    SyncZoneRing(parent, m2px);
                 }
+            }
+
+            // Priority zone and own-sensor rings stay live even when enemy AA rings are switched off.
+            if (m2px > 0.0001f)
+            {
+                SyncZoneRing(parent, m2px);
+                SyncOwnSensorRings(parent, m2px, ru);
+            }
+            else
+            {
+                HideZoneRing();
+                HideOwnSensorRings();
             }
 
             if (showResupply && resupply != null)
@@ -345,12 +374,16 @@ namespace SALVO
             return _resupplyMapPool[index];
         }
 
-        // Renders allied low-ammo icons cleanly above unit icons on BOTH the corner minimap and the maximized 2D map.
+        // Renders allied low-ammo icons AND allied supply providers (when player is out of ordnance)
+        // cleanly above unit icons on BOTH the corner minimap and the maximized 2D map.
         // Zero Canvas hierarchy churn: never calls SetAsLastSibling() per tick, and only writes RectTransforms on actual change.
         private void SyncResupplyMapIcons(DynamicMap dm, Transform parent, WsoResupply resupply, bool ru)
         {
             var needList = resupply.UnitsNeedingSupply;
-            if (needList == null || needList.Count == 0)
+            var provList = resupply.Providers;
+            int needCount = needList != null ? needList.Count : 0;
+            int provCount = provList != null ? provList.Count : 0;
+            if (needCount == 0 && provCount == 0)
             {
                 HideAllResupplyMap();
                 return;
@@ -363,67 +396,79 @@ namespace SALVO
             float dedupSq = maxMap ? (22f * 22f) : (14f * 14f);
             int used = 0;
 
-            for (int i = 0; i < needList.Count && used < ResupplyMapPoolCap; i++)
+            // Show supply providers first when player is Winchester so allied rearm/refuel trucks are never starved out.
+            for (int pass = 0; pass < 2; pass++)
             {
-                var info = needList[i];
-                if (info.Unit == null || info.Unit.disabled) continue;
-                if (!dm.TryGetIcon(info.Unit, out UnitMapIcon unitIcon) || unitIcon == null || !unitIcon.gameObject.activeInHierarchy)
-                    continue;
-
-                Vector3 targetPos = unitIcon.transform.position + new Vector3(0f, yOffset, 0f);
-                bool crowded = false;
-                for (int k = 0; k < used; k++)
+                bool isProv = (pass == 0);
+                int count = isProv ? provCount : needCount;
+                for (int i = 0; i < count && used < ResupplyMapPoolCap; i++)
                 {
-                    if ((_resupplyMapPool[k].Rt.position - targetPos).sqrMagnitude < dedupSq)
-                    {
-                        crowded = true;
-                        break;
-                    }
-                }
-                if (crowded) continue;
+                    var info = isProv ? provList[i] : needList[i];
+                    if (info.Unit == null || info.Unit.disabled) continue;
+                    if (!dm.TryGetIcon(info.Unit, out UnitMapIcon unitIcon) || unitIcon == null || !unitIcon.gameObject.activeInHierarchy)
+                        continue;
 
-                var slot = GetOrCreateResupplyMapSlot(used, parent);
-                if (slot.Root == null) continue;
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-                if ((slot.Rt.position - targetPos).sqrMagnitude > 2.0f)
-                    slot.Rt.position = targetPos;
-
-                bool slotDirty = false;
-                if (slot.LastMode != curMode)
-                {
-                    slot.Icon.rectTransform.sizeDelta = new Vector2(iconPx, iconPx);
-                    if (maxMap)
+                    Vector3 targetPos = unitIcon.transform.position + new Vector3(0f, yOffset, 0f);
+                    bool crowded = false;
+                    for (int k = 0; k < used; k++)
                     {
-                        slot.Icon.rectTransform.anchoredPosition = new Vector2(-10f, 0f);
-                        if (!slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(true);
+                        if ((_resupplyMapPool[k].Rt.position - targetPos).sqrMagnitude < dedupSq)
+                        {
+                            crowded = true;
+                            break;
+                        }
                     }
-                    else
-                    {
-                        slot.Icon.rectTransform.anchoredPosition = Vector2.zero;
-                        if (slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(false);
-                    }
-                    slot.LastMode = curMode;
-                    slotDirty = true;
-                }
+                    if (crowded) continue;
 
-                if (maxMap)
-                {
-                    string txt;
-                    if (info.SupplyKind == 1) txt = ru ? "\u0422\u041E\u041F\u041B" : "FUEL";
-                    else if (info.AmmoPercent < 0f) txt = ru ? "\u0411\u041A" : "AMMO";
-                    else txt = MapPctStrings[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
-                    if (slot.LastText != txt)
+                    var slot = GetOrCreateResupplyMapSlot(used, parent);
+                    if (slot.Root == null) continue;
+                    if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+                    if ((slot.Rt.position - targetPos).sqrMagnitude > 2.0f)
+                        slot.Rt.position = targetPos;
+
+                    Color col = isProv
+                        ? ((info.SupplyKind & 2) != 0 ? WsoTheme.WorldPhosphor : WsoTheme.WorldAmber)
+                        : (info.SupplyKind == 0 ? WsoTheme.WorldBlue : (info.SupplyKind == 1 ? WsoTheme.WorldAmber : WsoTheme.WorldPhosphor));
+                    if (slot.Icon.color != col) slot.Icon.color = col;
+                    if (slot.Label.color != col) slot.Label.color = col;
+
+                    bool slotDirty = false;
+                    if (slot.LastMode != curMode)
                     {
-                        slot.Label.text = txt;
-                        slot.LastText = txt;
+                        slot.Icon.rectTransform.sizeDelta = new Vector2(iconPx, iconPx);
+                        if (maxMap)
+                        {
+                            slot.Icon.rectTransform.anchoredPosition = new Vector2(-10f, 0f);
+                            if (!slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(true);
+                        }
+                        else
+                        {
+                            slot.Icon.rectTransform.anchoredPosition = Vector2.zero;
+                            if (slot.Label.gameObject.activeSelf) slot.Label.gameObject.SetActive(false);
+                        }
+                        slot.LastMode = curMode;
                         slotDirty = true;
                     }
+
+                    if (maxMap)
+                    {
+                        string txt;
+                        if (info.SupplyKind == 1) txt = ru ? "\u0422\u041E\u041F\u041B" : "FUEL";
+                        else if (info.AmmoPercent < 0f) txt = ru ? "\u0411\u041A" : "AMMO";
+                        else txt = MapPctStrings[Mathf.Clamp(Mathf.RoundToInt(info.AmmoPercent * 100f), 0, 100)];
+                        if (slot.LastText != txt)
+                        {
+                            slot.Label.text = txt;
+                            slot.LastText = txt;
+                            slotDirty = true;
+                        }
+                    }
+
+                    if (slotDirty)
+                        _resupplyMapPool[used] = slot;
+
+                    used++;
                 }
-
-                if (slotDirty)
-                    _resupplyMapPool[used] = slot;
-
-                used++;
             }
 
             for (int i = used; i < _resupplyMapPool.Count; i++)
@@ -437,13 +482,13 @@ namespace SALVO
         // radius, fed by SalvoPlugin from WsoFireControl each frame (SetPriorityZoneDisplay).
         private Image _zoneRingImg;
         private bool _zoneDisplayOn;
-        private Vector3 _zoneDisplayPos;
+        private GlobalPosition _zoneDisplayGlobalPos;
         private float _zoneDisplayRadiusM;
 
-        public void SetPriorityZoneDisplay(bool on, Vector3 localPos, float radiusM)
+        public void SetPriorityZoneDisplay(bool on, GlobalPosition gp, float radiusM)
         {
             _zoneDisplayOn = on;
-            _zoneDisplayPos = localPos;
+            _zoneDisplayGlobalPos = gp;
             _zoneDisplayRadiusM = radiusM;
             if (!on) HideZoneRing();
         }
@@ -465,7 +510,9 @@ namespace SALVO
                 _zoneRingImg = null;
             }
             DestroySprite(ref _ringSprite);
+            DestroySprite(ref _thinRingSprite);
             DestroySprite(ref _heatSprite);
+            DestroyOwnSensorObjects();
             _bubbles.Clear();
             _heatZones.Clear();
             _heatSources.Clear();
@@ -496,7 +543,7 @@ namespace SALVO
 
         private void SyncZoneRing(Transform parent, float m2px)
         {
-            if (!_zoneDisplayOn || _zoneDisplayRadiusM <= 0f || _ringSprite == null)
+            if (_visualHidden || !_zoneDisplayOn || _zoneDisplayRadiusM <= 0f || _ringSprite == null)
             {
                 HideZoneRing();
                 return;
@@ -509,6 +556,11 @@ namespace SALVO
                 var img = go.AddComponent<Image>();
                 img.sprite = _ringSprite;
                 img.raycastTarget = false;
+                img.preserveAspect = true;
+                var rt0 = img.rectTransform;
+                rt0.anchorMin = new Vector2(0.5f, 0.5f);
+                rt0.anchorMax = new Vector2(0.5f, 0.5f);
+                rt0.pivot = new Vector2(0.5f, 0.5f);
                 _zoneRingImg = img;
             }
             if (_zoneRingImg.sprite != _ringSprite) _zoneRingImg.sprite = _ringSprite;
@@ -518,7 +570,10 @@ namespace SALVO
             float a = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
             var col = new Color(WsoTheme.WorldAmber.r, WsoTheme.WorldAmber.g, WsoTheme.WorldAmber.b, a);
             if (_zoneRingImg.color != col) _zoneRingImg.color = col;
-            rt.position = _zoneDisplayPos;
+            // infoLayer-local coordinates derived directly from GlobalPosition (x, z).
+            Vector3 localPos = new Vector3(_zoneDisplayGlobalPos.x * m2px, _zoneDisplayGlobalPos.z * m2px, 0f);
+            if ((rt.localPosition - localPos).sqrMagnitude > 1.0f)
+                rt.localPosition = localPos;
             float diam = _zoneDisplayRadiusM * m2px * 2f;
             if (Mathf.Abs(rt.sizeDelta.x - diam) > 1f)
                 rt.sizeDelta = new Vector2(diam, diam);
@@ -672,8 +727,10 @@ namespace SALVO
                 if (!img.gameObject.activeSelf) img.gameObject.SetActive(true);
 
                 RectTransform rt = img.rectTransform;
-                Vector3 targetPos = icon.transform.position;
-                if ((rt.position - targetPos).sqrMagnitude > 2.0f) rt.position = targetPos;
+                // True centroid GlobalPosition -> infoLayer local coordinates (pixel-accurate).
+                Vector3 gp = z.Pos - Datum.originPosition;
+                Vector3 targetPos = new Vector3(gp.x * m2px, gp.z * m2px, 0f);
+                if ((rt.localPosition - targetPos).sqrMagnitude > 1.0f) rt.localPosition = targetPos;
 
                 float diam = z.Radius * m2px * 2f;
                 if (Mathf.Abs(rt.sizeDelta.x - diam) > 1.0f) rt.sizeDelta = new Vector2(diam, diam);
@@ -880,6 +937,194 @@ namespace SALVO
             return sp;
         }
 
+        // Own-aircraft detection radii:
+        // - smallRangeM = visual/optical spotting radius for typical ground vehicles (~4-6 km on jets),
+        //   derived from TargetDetector.GetVisualMagnification() & GetVisualRange().
+        // - largeRangeM = active radar max range (or large-target optical reach when radar is off).
+        public static void ComputeOwnSensorRanges(Aircraft ac, out float smallRangeM, out float largeRangeM, out bool radarActive)
+        {
+            smallRangeM = 0f;
+            largeRangeM = 0f;
+            radarActive = false;
+            if (ac == null || ac.disabled) return;
+
+            TargetDetector det = ac.radar;
+            if (det == null)
+            {
+                try { det = ac.GetComponentInChildren<TargetDetector>(); } catch { }
+            }
+            if (det == null)
+            {
+                try { det = ac.GetComponentInChildren<Radar>(); } catch { }
+            }
+            if (det == null) return;
+
+            float mag = 1f;
+            float visCap = 0f;
+            try { mag = Mathf.Max(1f, det.GetVisualMagnification()); } catch { }
+            try { visCap = det.GetVisualRange(); } catch { }
+            // Typical ground vehicle visibility in Nuclear Option (~2.2 km base * aircraft optical magnification).
+            float visGround = 2200f * mag;
+            float visLarge = 6000f * mag;
+            if (visCap > 0f)
+            {
+                visGround = Mathf.Min(visGround, visCap);
+                visLarge = Mathf.Min(visLarge, visCap);
+            }
+            smallRangeM = visGround;
+
+            if (det is Radar rad && rad.enabled && rad.activated)
+            {
+                RadarParams rp = rad.RadarParameters;
+                if (rp.maxRange > 100f)
+                {
+                    largeRangeM = Mathf.Max(rp.maxRange, visLarge);
+                    radarActive = true;
+                    return;
+                }
+            }
+            largeRangeM = visLarge;
+        }
+
+        private void DestroyOwnSensorObjects()
+        {
+            if (_sensorSmallImg != null) { try { UnityEngine.Object.Destroy(_sensorSmallImg.gameObject); } catch { } _sensorSmallImg = null; }
+            if (_sensorLargeImg != null) { try { UnityEngine.Object.Destroy(_sensorLargeImg.gameObject); } catch { } _sensorLargeImg = null; }
+            if (_sensorSmallLbl != null) { try { UnityEngine.Object.Destroy(_sensorSmallLbl.gameObject); } catch { } _sensorSmallLbl = null; }
+            if (_sensorLargeLbl != null) { try { UnityEngine.Object.Destroy(_sensorLargeLbl.gameObject); } catch { } _sensorLargeLbl = null; }
+            _sensorSmallTxt = "";
+            _sensorLargeTxt = "";
+        }
+
+        private void HideOwnSensorRings()
+        {
+            if (_sensorSmallImg != null && _sensorSmallImg.gameObject.activeSelf) _sensorSmallImg.gameObject.SetActive(false);
+            if (_sensorLargeImg != null && _sensorLargeImg.gameObject.activeSelf) _sensorLargeImg.gameObject.SetActive(false);
+            if (_sensorSmallLbl != null && _sensorSmallLbl.gameObject.activeSelf) _sensorSmallLbl.gameObject.SetActive(false);
+            if (_sensorLargeLbl != null && _sensorLargeLbl.gameObject.activeSelf) _sensorLargeLbl.gameObject.SetActive(false);
+        }
+
+        private void EnsureSensorRing(ref Image img, ref TextMeshProUGUI lbl, string objName, Transform parent)
+        {
+            if (img != null && lbl != null) return;
+            if (_cachedMapFont == null) _cachedMapFont = WsoTheme.FindNativeFont();
+            var go = new GameObject(objName, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            go.transform.SetAsFirstSibling();
+            var ci = go.GetComponent<Image>();
+            ci.sprite = _thinRingSprite;
+            ci.raycastTarget = false;
+            ci.preserveAspect = true;
+            var irt = ci.rectTransform;
+            irt.anchorMin = new Vector2(0.5f, 0.5f);
+            irt.anchorMax = new Vector2(0.5f, 0.5f);
+            irt.pivot = new Vector2(0.5f, 0.5f);
+            go.SetActive(false);
+            img = ci;
+
+            var txt = WsoTheme.CreateText(parent, objName + "_Lbl", "", 9f,
+                new Color(WsoTheme.WorldBlue.r, WsoTheme.WorldBlue.g, WsoTheme.WorldBlue.b, 0.55f),
+                TextAlignmentOptions.Center, _cachedMapFont);
+            txt.fontStyle = FontStyles.Bold;
+            txt.raycastTarget = false;
+            var lrt = txt.rectTransform;
+            lrt.anchorMin = new Vector2(0.5f, 0.5f);
+            lrt.anchorMax = new Vector2(0.5f, 0.5f);
+            lrt.pivot = new Vector2(0.5f, 0.5f);
+            lrt.sizeDelta = new Vector2(74f, 14f);
+            txt.gameObject.SetActive(false);
+            lbl = txt;
+        }
+
+        // Two ultra-subtle thin sensor rings centered on the player's aircraft:
+        // inner = small-target detection radius, outer = large-target / max detection radius.
+        private void SyncOwnSensorRings(Transform parent, float m2px, bool ru)
+        {
+            if (_visualHidden || !_showOwnSensorRings || _sensorAc == null || _sensorAc.disabled ||
+                _thinRingSprite == null || m2px <= 0.0001f)
+            {
+                HideOwnSensorRings();
+                return;
+            }
+            ComputeOwnSensorRanges(_sensorAc, out float smallM, out float largeM, out bool radarActive);
+            if (largeM <= 100f)
+            {
+                HideOwnSensorRings();
+                return;
+            }
+            EnsureSensorRing(ref _sensorSmallImg, ref _sensorSmallLbl, "SalvoOwnSensorSmall", parent);
+            EnsureSensorRing(ref _sensorLargeImg, ref _sensorLargeLbl, "SalvoOwnSensorLarge", parent);
+
+            GlobalPosition gp = _sensorAc.GlobalPosition();
+            Vector3 localPos = new Vector3(gp.x * m2px, gp.z * m2px, 0f);
+            bool maxMap = DynamicMap.mapMaximized;
+            bool smallVisible = smallM > 100f && smallM < largeM * 0.90f;
+
+            float largeDiam = largeM * m2px * 2f;
+            if (!_sensorLargeImg.gameObject.activeSelf) _sensorLargeImg.gameObject.SetActive(true);
+            if (_sensorLargeImg.sprite != _thinRingSprite) _sensorLargeImg.sprite = _thinRingSprite;
+            if ((_sensorLargeImg.rectTransform.localPosition - localPos).sqrMagnitude > 1.0f)
+                _sensorLargeImg.rectTransform.localPosition = localPos;
+            if (Mathf.Abs(_sensorLargeImg.rectTransform.sizeDelta.x - largeDiam) > 1.0f)
+                _sensorLargeImg.rectTransform.sizeDelta = new Vector2(largeDiam, largeDiam);
+            // Ultra-subtle outer radar ring so it whispers in the background instead of cutting across the map.
+            Color largeCol = new Color(0.35f, 0.80f, 1.0f, maxMap ? 0.085f : 0.045f);
+            if (_sensorLargeImg.color != largeCol) _sensorLargeImg.color = largeCol;
+
+            if (_sensorSmallImg.sprite != _thinRingSprite) _sensorSmallImg.sprite = _thinRingSprite;
+            if (smallVisible)
+            {
+                float smallDiam = smallM * m2px * 2f;
+                if (!_sensorSmallImg.gameObject.activeSelf) _sensorSmallImg.gameObject.SetActive(true);
+                if ((_sensorSmallImg.rectTransform.localPosition - localPos).sqrMagnitude > 1.0f)
+                    _sensorSmallImg.rectTransform.localPosition = localPos;
+                if (Mathf.Abs(_sensorSmallImg.rectTransform.sizeDelta.x - smallDiam) > 1.0f)
+                    _sensorSmallImg.rectTransform.sizeDelta = new Vector2(smallDiam, smallDiam);
+                // Subtle soft mint-green visual ground-spotting ring (~5 km).
+                Color smallCol = new Color(0.34f, 0.94f, 0.68f, maxMap ? 0.16f : 0.09f);
+                if (_sensorSmallImg.color != smallCol) _sensorSmallImg.color = smallCol;
+            }
+            else if (_sensorSmallImg.gameObject.activeSelf)
+                _sensorSmallImg.gameObject.SetActive(false);
+
+            // Tiny labels ONLY on the maximized 2D map (never on the corner minimap).
+            string unit = ru ? "км" : "km";
+            string largeTxt = (radarActive ? (ru ? "РАД " : "RAD ") : (ru ? "КРУП " : "OPT ")) + WsoTheme.FmtKm(largeM * 0.001f) + unit;
+            if (_sensorLargeTxt != largeTxt)
+            {
+                _sensorLargeLbl.text = largeTxt;
+                _sensorLargeTxt = largeTxt;
+            }
+            string smallTxt = (ru ? "ВИЗ " : "VIS ") + WsoTheme.FmtKm(smallM * 0.001f) + unit;
+            if (_sensorSmallTxt != smallTxt)
+            {
+                _sensorSmallLbl.text = smallTxt;
+                _sensorSmallTxt = smallTxt;
+            }
+            Vector3 largeLblPos = localPos + new Vector3(0f, largeDiam * 0.5f + 8f, 0f);
+            if ((_sensorLargeLbl.rectTransform.localPosition - largeLblPos).sqrMagnitude > 1.0f)
+                _sensorLargeLbl.rectTransform.localPosition = largeLblPos;
+            if (maxMap)
+            {
+                if (!_sensorLargeLbl.gameObject.activeSelf) _sensorLargeLbl.gameObject.SetActive(true);
+                if (smallVisible)
+                {
+                    float smallDiam = smallM * m2px * 2f;
+                    Vector3 smallLblPos = localPos + new Vector3(0f, smallDiam * 0.5f + 8f, 0f);
+                    if ((_sensorSmallLbl.rectTransform.localPosition - smallLblPos).sqrMagnitude > 1.0f)
+                        _sensorSmallLbl.rectTransform.localPosition = smallLblPos;
+                    if (!_sensorSmallLbl.gameObject.activeSelf) _sensorSmallLbl.gameObject.SetActive(true);
+                }
+                else if (_sensorSmallLbl.gameObject.activeSelf)
+                    _sensorSmallLbl.gameObject.SetActive(false);
+            }
+            else
+            {
+                if (_sensorLargeLbl.gameObject.activeSelf) _sensorLargeLbl.gameObject.SetActive(false);
+                if (_sensorSmallLbl.gameObject.activeSelf) _sensorSmallLbl.gameObject.SetActive(false);
+            }
+        }
+
         // High-res 512x512 smooth anti-aliased ring sprite (zero pixelation!)
         private static Sprite BuildCrispRingSprite(int size)
         {
@@ -914,6 +1159,46 @@ namespace SALVO
                         float ringAlpha = Mathf.Clamp01((borderW * 0.5f + 0.8f - ringDist) / 1.2f);
                         float fillAlpha = d < outer - borderW ? 0.025f : 0f;
                         byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(Mathf.Max(ringAlpha * 0.95f, fillAlpha) * outerMask) * 255f);
+                        pixels[row + x] = new Color32(255, 255, 255, a);
+                    }
+                }
+            }
+            t.SetPixels32(pixels);
+            t.Apply(true, false);
+            var sp = Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return sp;
+        }
+
+        // Ultra-thin ~1.1px stroke ring at 1024px so even 40 km radar circles stay razor-thin and subtle.
+        private static Sprite BuildThinRingSprite(int size)
+        {
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            t.filterMode = FilterMode.Bilinear;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var pixels = new Color32[size * size];
+            float half = size * 0.5f;
+            float outer = half - 2f;
+            const float stroke = 1.1f;
+            for (int y = 0; y < size; y++)
+            {
+                int row = y * size;
+                float dy = y + 0.5f - half;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d > outer + 1.2f)
+                    {
+                        pixels[row + x] = new Color32(0, 0, 0, 0);
+                    }
+                    else
+                    {
+                        float outerMask = Mathf.Clamp01((outer + 0.8f - d) / 1.2f);
+                        float ringDist = Mathf.Abs(d - (outer - stroke * 0.5f));
+                        float ringAlpha = Mathf.Clamp01((stroke * 0.5f + 0.75f - ringDist) / 1.25f);
+                        byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(ringAlpha * outerMask) * 255f);
                         pixels[row + x] = new Color32(255, 255, 255, a);
                     }
                 }

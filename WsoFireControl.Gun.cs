@@ -8,6 +8,19 @@ namespace SALVO
 {
     public sealed partial class WsoFireControl
     {
+        // Manual station hysteresis: a pilot picking a missile/bomb station by hand is not
+        // force-switched back to the gun during close intercepts for 6 seconds (unless Winchester).
+        private int _lastAutoSelectedStation = -1;
+        private int _prevObservedStation = -1;
+        private float _manualStationHoldUntil;
+
+        private static bool StationHasAmmo(WeaponStation ws)
+        {
+            if (ws == null) return false;
+            try { ws.AccountAmmo(); } catch { }
+            try { if (ws.GetAmmoTotal() > 0) return true; } catch { }
+            return ws.Ammo > 0;
+        }
 
         // Delegated to WsoGunFallback.
         internal static float ComputeGunTargetScore(TargetCategory cat, float value, float aimCos, float dist, float gunRangeM)
@@ -175,6 +188,9 @@ namespace SALVO
             _gunStation = null;
             _gunWeaponInfo = null;
             _gunUiSelectedTarget = null;
+            _lastAutoSelectedStation = -1;
+            _prevObservedStation = -1;
+            _manualStationHoldUntil = 0f;
             IsWinchester = false;
             GunFallbackActive = false;
             GunAmmoCount = 0;
@@ -496,22 +512,40 @@ namespace SALVO
             if (desiredGun == null) desiredGun = gunStation;
             // Auto-switch to the best gun station:
             // - Always at Winchester (no missiles left)
-            // - Also in a close dogfight or slow-cruise-missile intercept when the target is
-            //   right inside the nose cone and no missile shot is queued (once per target switch).
+            // - Whenever WSO has highlighted a close nose-line gun target (ground vehicle, ship,
+            //   aircraft, or missile) inside gun range and the pilot's current weapon station
+            //   cannot engage that target (e.g. holding an AAM while diving on a tank/truck).
             bool closeGunIntercept = false;
-            if (!IsWinchester && _heldGunTarget != null && _laserLocks.Count == 0 && _shotQueue.Count == 0 && desiredGun != null)
+            if (!IsWinchester && _heldGunTarget != null && _laserLocks.Count == 0 && desiredGun != null)
             {
                 Vector3 toHeld = _heldGunTarget.transform.position - acPos;
                 float heldDist = toHeld.magnitude;
                 float heldCos = heldDist > 1f ? Vector3.Dot(toHeld / heldDist, acFwd) : 0f;
                 float dRange = desiredGun.WeaponInfo != null && desiredGun.WeaponInfo.targetRequirements.maxRange > 100f
                     ? desiredGun.WeaponInfo.targetRequirements.maxRange : gunRange;
-                bool validKind = _heldGunTarget is Aircraft || _heldGunTarget is Missile;
-                if (validKind && heldDist <= dRange * 1.15f && heldCos >= 0.78f)
+                var activeWs = ac.weaponManager != null ? ac.weaponManager.currentWeaponStation : null;
+                bool activeCanHitHeld = activeWs != null && activeWs.WeaponInfo != null &&
+                    !activeWs.WeaponInfo.gun && StationHasAmmo(activeWs) &&
+                    CanWeaponTargetUnit(activeWs.WeaponInfo, GetWeaponMeta(activeWs.WeaponInfo), _heldGunTarget) &&
+                    CanPenetrateArmor(activeWs.WeaponInfo, _heldGunTarget);
+                bool queuedForHeld = false;
+                for (int qi = 0; qi < _shotQueue.Count; qi++)
+                    if (_shotQueue[qi].Target == _heldGunTarget) { queuedForHeld = true; break; }
+                if (!queuedForHeld && !activeCanHitHeld && heldDist <= dRange * 1.25f && heldCos >= 0.76f)
                     closeGunIntercept = true;
             }
 
-            if ((IsWinchester || closeGunIntercept) && desiredGun != null)
+            // Detect a deliberate pilot station change (edge-triggered) away from what WSO last auto-selected.
+            var cur = ac.weaponManager != null ? ac.weaponManager.currentWeaponStation : null;
+            int curNum = cur != null ? cur.Number : -1;
+            if (!IsWinchester && cur != null && _lastAutoSelectedStation >= 0 &&
+                _prevObservedStation >= 0 && curNum != _prevObservedStation &&
+                curNum != _lastAutoSelectedStation && StationHasAmmo(cur))
+                _manualStationHoldUntil = Time.time + 6.0f;
+            _prevObservedStation = curNum;
+            bool manualStationHold = !IsWinchester && Time.time < _manualStationHoldUntil;
+
+            if ((IsWinchester || (closeGunIntercept && !manualStationHold)) && desiredGun != null)
             {
                 // Compare against the REAL current station: a cached _gunStation equal to desiredGun
                 // (e.g. from earlier in the sortie) must not prevent re-selecting the gun after the
@@ -520,7 +554,9 @@ namespace SALVO
                 // read by the HUD/gun logic between switches).
                 _gunStation = desiredGun;
                 _gunWeaponInfo = desiredGun.WeaponInfo;
-                var cur = ac.weaponManager != null ? ac.weaponManager.currentWeaponStation : null;
+                _lastAutoSelectedStation = desiredGun.Number;
+                _prevObservedStation = desiredGun.Number;
+                _manualStationHoldUntil = 0f;
                 if (cur == null || cur.Number != desiredGun.Number)
                 {
                     try

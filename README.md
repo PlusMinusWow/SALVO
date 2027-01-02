@@ -7,7 +7,7 @@
 **Your automated co-pilot & WSO for Nuclear Option.**
 You fly the aircraft. SALVO+ handles weapon choice, smart salvos, flares, ECM jamming, laser defense, and tactical HUD markers.
 
-[![Version 1.0.8](https://img.shields.io/badge/Version-1.0.8-16a34a?style=flat-square)](#install)
+[![Version 1.0.9](https://img.shields.io/badge/Version-1.0.9-16a34a?style=flat-square)](#install)
 [![Nuclear Option 0.35.4+](https://img.shields.io/badge/Nuclear%20Option-0.35.4%2B-0284c7?style=flat-square)](#install)
 [![BepInEx 5](https://img.shields.io/badge/BepInEx-5.x-64748b?style=flat-square)](#install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
@@ -33,11 +33,11 @@ You fly the aircraft. SALVO+ handles weapon choice, smart salvos, flares, ECM ja
 <br />
 
 <div align="center">
-  <img src="docs/media/hero_cockpit.jpg" alt="SALVO+ 3D cockpit HUD and world markers in combat" width="100%" />
+  <img src="docs/media/hero_cockpit_v2.jpg" alt="SALVO+ 3D cockpit HUD and world markers in combat" width="100%" />
   <sub>First-person cockpit view: collimated 3D HUD readouts and live 3D target markers in combat.</sub>
 </div>
 
-> **Early public build.** `v1.0.8` is actively updated as players try it out. A full gameplay video walkthrough is planned next. If you hit a bug or have an idea, open an issue in [GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues).
+> Found a bug or have an idea? Open an issue in [GitHub Issues](https://github.com/PlusMinusWow/SALVO/issues).
 
 ---
 
@@ -48,33 +48,33 @@ Everything below is drawn natively inside the game with no external asset packs.
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_3d_hud_hl.jpg" alt="Native 3D cockpit HUD integration" width="100%" /><br />
+      <img src="docs/media/crop_3d_hud_v2.jpg" alt="Native 3D cockpit HUD integration" width="100%" /><br />
       <b>Native 3D Visor HUD</b><br />
-      <sub>SALVO+ clones the game's own collimated HUD text right above Airspeed, Climbrate, and Throttle. No floating boxes blocking the glass, works in both 1st-person and 3rd-person view.</sub>
+      <sub>SALVO+ clones the game's own collimated HUD text right above Airspeed, Climbrate, and Bearing (with <code>AUTO 0%</code> below THROTTLE). No floating boxes blocking the glass, works in both 1st-person and 3rd-person view.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_world_markers_hl.jpg" alt="3D world markers and planned target brackets" width="100%" /><br />
+      <img src="docs/media/crop_world_markers_v2.jpg" alt="3D world markers and planned target brackets" width="100%" /><br />
       <b>3D World Markers &amp; 8-Slot Target Square</b><br />
       <sub>Live brackets show active locks and salvo sizes (<code>AGM48 x3</code>), blue diamonds mark the next planned target (<code>! LR SAM</code>), and aiming at a distant enemy shows live status &amp; why fire is held (<code>FAR</code>, <code>TURN</code>, <code>ROCK</code>, <code>DOCT</code>).</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_killfeed.jpg" alt="Compact kill-feed with weapon silhouettes" width="100%" /><br />
+      <img src="docs/media/crop_killfeed_v2.jpg" alt="Compact kill-feed with weapon silhouettes" width="100%" /><br />
       <b>Compact Kill-Feed</b><br />
       <sub>Sits cleanly right of the minimap with native unit icons and white silhouettes of the exact weapon used. Tracks missile intercepts, allied assists, rare bot upsets, and collapsed nuke/airbase events.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_streak_hl.jpg" alt="Combat streak rank counter under CAPACITOR" width="100%" /><br />
+      <img src="docs/media/crop_streak_v2.jpg" alt="Combat streak rank counter under CAPACITOR" width="100%" /><br />
       <b>Combat Streak Counter</b><br />
       <sub>Optional <code>D..SSS</code> rank and decay bar docked right under <code>CAPACITOR</code>. Rewards chaining kills cleanly and can be toggled off anytime in Settings.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/media/crop_minimap_rings_hl.jpg" alt="Minimap AA range rings and hot zones" width="100%" /><br />
+      <img src="docs/media/crop_minimap_rings_v2.jpg" alt="Minimap AA range rings and hot zones" width="100%" /><br />
       <b>Minimap &amp; 2D Map Overlays</b><br />
-      <sub>Draws observed SAM/AA engagement rings, combat heat zones, priority target zones, and allied low-ammo resupply icons on both the corner minimap and the full 2D map.</sub>
+      <sub>Draws observed SAM/AA engagement rings, subtle own-aircraft detection rings (small &amp; large targets), combat heat zones, priority target zones, and allied resupply icons on both the corner minimap and the full 2D map.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/media/crop_radial_wheel.jpg" alt="Radial doctrine selector wheel" width="100%" /><br />
@@ -127,6 +127,7 @@ Press `[6]` anytime to open the 20-button MFD console. Every setting has a short
 ## What SALVO+ Handles for You
 
 - **Smart Salvos & Weapon Choice:** picks the right weapon for the target, respects your min/max salvo limits, leads moving targets with bombs, and skips glide-bomb drops when a ridge or cliff blocks the approach.
+- **Cruise Missile Launch Safety:** holds cruise missiles until your aircraft has enough speed and safe altitude/pitch to release them, so they do not fall into the ground.
 - **Gun Handoff:** when out of missiles (or closing on a slow target you can catch), automatically highlights the best nose-line gun target so you can pull the trigger manually.
 - **Flares, ECM & Laser Defense:** pops flares faster against multiple IR missiles, cuts jet throttle on close IR threats (automatically skipped on helicopters so you never lose lift), helps notch radars, and turns your defensive laser onto incoming missiles instantly.
 - **Allied Resupply Tags:** marks low-ammo allies with compact above-unit tags plus icons on both the minimap and full 2D map.

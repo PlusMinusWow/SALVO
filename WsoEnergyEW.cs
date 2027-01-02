@@ -51,8 +51,6 @@ namespace SALVO
             typeof(Turret).GetField("target", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         private static readonly FieldInfo LaserFireCommandedField =
             typeof(Laser).GetField("fireCommanded", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        private static readonly FieldInfo LaserBeamRendererField =
-            typeof(Laser).GetField("beamRenderer", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
         // Typed field getters: FieldInfo.GetValue boxes a float on every call and these run per
         // frame. Delegates are created once; null when the field is absent (guarded at use).
@@ -736,6 +734,7 @@ namespace SALVO
                                     for (int w = 0; w < laserStation.Weapons.Count; w++)
                                     {
                                         if (!(laserStation.Weapons[w] is Laser lz) || lz == null) continue;
+                                        try { if (!lz.enabled) lz.enabled = true; } catch { }
                                         lz.SetTarget(bestM);
                                         float ma = LaserMaxAngleGet != null ? LaserMaxAngleGet(lz) : 0f;
                                         if (ma > 0f) laserMaxAngle = Mathf.Max(laserMaxAngle, ma);
@@ -847,6 +846,7 @@ namespace SALVO
                                         for (int w = 0; w < laserStation.Weapons.Count; w++)
                                         {
                                             if (!(laserStation.Weapons[w] is Laser lz) || lz == null) continue;
+                                            try { if (!lz.enabled) lz.enabled = true; } catch { }
                                             lz.SetTarget(_selectedOffensiveLaserAc);
                                             if (LaserMaxAngleGet != null)
                                             {
@@ -1049,6 +1049,7 @@ namespace SALVO
                                 if (jt == null || jt.disabled) continue;
                                 try
                                 {
+                                    if (!jp.enabled) jp.enabled = true;
                                     jp.SetTarget(jt);
                                     jp.Fire(ac, jt, inheritedVel, podStation, default(GlobalPosition));
                                     if (!anyFired)
@@ -1317,8 +1318,6 @@ namespace SALVO
                     try
                     {
                         if (LaserFireCommandedField != null) LaserFireCommandedField.SetValue(lz, false);
-                        if (LaserBeamRendererField != null && LaserBeamRendererField.GetValue(lz) is Renderer beam) beam.enabled = false;
-                        lz.enabled = false;
                     }
                     catch { }
                 }
@@ -1332,7 +1331,6 @@ namespace SALVO
                 var jp = _jamPods[p];
                 if (jp == null) continue;
                 try { jp.SetTarget(null); } catch { }
-                try { jp.enabled = false; } catch { }
             }
         }
 
@@ -1595,6 +1593,23 @@ namespace SALVO
             return maxCone >= 179f || Vector3.Angle(aimDir, toTarget) <= maxCone;
         }
 
+        // Policy 4: a missile is visible only if the HQ has an observed track for it or our MWS sees it.
+        private static bool IsMissileObservedNow(Aircraft ac, Missile mi)
+        {
+            if (ac == null || mi == null) return false;
+            var hq = ac.NetworkHQ;
+            if (hq != null && hq.trackingDatabase != null &&
+                hq.trackingDatabase.TryGetValue(mi.persistentID, out var ti) &&
+                ti != null && ti.Observed()) return true;
+            try
+            {
+                var mws = ac.GetMissileWarningSystem();
+                if (mws != null && mws.knownMissiles != null && mws.knownMissiles.Contains(mi)) return true;
+            }
+            catch { }
+            return false;
+        }
+
         private Missile SelectBestLaserTarget(Aircraft ac, List<WeaponStation> laserStations, WsoDefense defense, LaserPriorityMode laserPriority, float chargeKJ, float laserMinChargeKJ, float laserPowerKW, out int bestTier, out int bestGateTier, out float bestTti)
         {
             bestTier = 3;
@@ -1631,22 +1646,9 @@ namespace SALVO
                 var mi = _cachedThreatMissiles[i];
                 if (mi == null || mi.disabled || mi.MissedTarget()) continue;
 
-                // Only engage missiles the aircraft can actually see right now (MWS contact or a
-                // fresh HQ track < 4 s old): never fire at a stale track with only an old position.
-                bool seenNow = false;
-                try
-                {
-                    var hqNow = ac.NetworkHQ;
-                    if (hqNow != null && hqNow.IsTargetBeingTracked(mi)) seenNow = true;
-                    if (!seenNow)
-                    {
-                        var mwsNow = ac.GetMissileWarningSystem();
-                        if (mwsNow != null && mwsNow.knownMissiles != null && mwsNow.knownMissiles.Contains(mi))
-                            seenNow = true;
-                    }
-                }
-                catch { seenNow = true; }
-                if (!seenNow) continue;
+                // Policy 4: only engage missiles the aircraft can actually see right now
+                // (observed HQ track or MWS known missile), never a stale/unobserved track.
+                if (!IsMissileObservedNow(ac, mi)) continue;
 
                 Vector3 toM = mi.transform.position - acPos;
                 float dist = toM.magnitude;
@@ -1829,6 +1831,7 @@ namespace SALVO
             foreach (var kv in hq.trackingDatabase)
             {
                 var ti = kv.Value;
+                if (ti == null || !ti.Observed()) continue;
                 if (ti == null || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
                 if (!(u is Aircraft enemyAc) || enemyAc.disabled) continue;
                 if (enemyAc.NetworkHQ == null || enemyAc.NetworkHQ == hq) continue;
@@ -2008,6 +2011,7 @@ namespace SALVO
                     if (mi.NetworkHQ == hq) continue;
                     if (mi.MissedTarget() || mi.LosingGround()) continue;
                     if (WsoDefense.IsIrSeeker(mi)) continue;
+                    if (!IsMissileObservedNow(ac, mi)) continue;
                     if ((mi.transform.position - acPos).sqrMagnitude > maxPodRange2) continue;
 
                     Unit mt = null;
@@ -2182,10 +2186,11 @@ namespace SALVO
             foreach (var kv in hq.trackingDatabase)
             {
                 var ti = kv.Value;
+                if (ti == null || !ti.Observed()) continue;
                 if (ti == null || !ti.TryGetUnit(out Unit u) || u == null || u.disabled) continue;
                 if (u.NetworkHQ == null || u.NetworkHQ == hq || u is Missile) continue;
                 if (_jamSeen.Contains(u.persistentID)) continue;
-                if (!hq.IsTargetBeingTracked(u)) continue;
+                if (!hq.trackingDatabase.TryGetValue(u.persistentID, out var obsTi) || obsTi == null || !obsTi.Observed()) continue;
 
                 var def = u.definition;
                 bool hasEmission = false;

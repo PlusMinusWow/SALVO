@@ -2,13 +2,35 @@
 
 All notable changes to **SALVO+** are documented in this file.
 
-## [1.0.8]
+## [1.0.9]
 
-SALVO+ v1.0.8 — quality-of-life and fair-play update.
+SALVO+ v1.0.9 — smarter missile defense, accurate 2D map overlays, own-aircraft sensor rings, cleaner markers, and ECM/bomb physics improvements.
+
+**New**
+- **Own-aircraft detection rings** — two thin, low-glare rings around your aircraft on the minimap and 2D map show your real visual ground-spotting reach (~5 km) and radar range, with compact labels on the full map, a live readout on the Radar tab, and a `SENSOR` toggle in Settings.
+- **Convoy framing & harmless-enemy marks** — active locks on enemy convoys now frame the entire observed group with one frame per convoy (`CONVOY xN`), plain green dots are replaced with crisp hollow avionics markers, and unarmed low-threat enemies show a dedicated muted `⊘` mark (armed AA/AT vehicles are never marked harmless; documented in the MFD Icon Legend and Tutorial).
+- **Supply vehicles on the map** — when you are out of ordnance, allied ammo (green) and fuel (amber) supply vehicles appear on both the minimap and the 2D map and take priority on 3D tags.
+
+**Gameplay**
+- **Bombs stay surface-only & physics-driven** — bombs, glide bombs, and cluster dispensers never target airborne aircraft or missiles, have no artificial minimum release distance, support parabolic toss drops over ridges, and adapt release tolerance from real hits and misses.
+- **Smarter missile interception** — interceptors check real weapon speed, closing geometry, and time-to-intercept before firing, ignore decoyed or off-course missiles aimed at you or your allies, and cap salvos to 1 interceptor per ordinary missile (up to 2 for cruise or nuclear threats).
+- **Better ECM timing & Laser recovery** — radar jamming no longer burns capacitor 20–35 km out before it can break lock, and switching to `[2]` SAFE or pausing the game no longer disables Laser PD or jamming pods for the rest of the sortie.
+- **Gun auto-switch & manual respect** — auto-gun now switches cleanly onto highlighted close-range ground and naval targets too, while manual weapon changes hold your chosen station for 6 seconds.
+- **Cruise missile launch safety** — cruise and long-range missiles wait until your aircraft has enough speed and safe altitude/pitch to launch them, showing a `SPEED` / `СКОРОСТЬ` hold reason instead of dropping them into the ground.
+- **Fair play & multiplayer** — offensive lasers and jamming pods only engage targets observed right now, and multiplayer clients stay strictly passive read-only.
+
+**Improved**
+- **Accurate 2D map zones** — priority zones, AA rings, and heat zones line up cleanly on both the minimap and the zoomed 2D map; the priority zone stays visible even when AA rings are off.
+- **Crisp world markers & opaque MFD backdrop** — redesigned 64px brackets never clip or double-box, bright labels gain a clean dark outline for readability over clouds, 8-slot hold reasons are tracked strictly per target (no false `LASER` tags), and all MFD screens now sit on a dark dimmed backdrop so cockpit glare never bleeds through.
+
+**Compatibility**
+- Saved settings and your learned pilot profile are carried over unchanged.
+
+## [1.0.8]
 
 **New**
 - **Hide Interface** — a new button in the top menu (also the [7] key) hides all SALVO visuals while the mod keeps working.
-- **Supply markers** — when you are out of ordnance (or only the gun is left), allied supply vehicles are marked with an icon and their remaining stock in percent: green for ammo, amber for fuel.
+- **Supply markers** — when you are out of ordnance (or only the gun is left), allied supply vehicles are marked with an icon (green with remaining ammo %, amber for fuel).
 - **Out of ammo notice** — a red notice appears in the top bar when your stores run dry.
 
 **Gameplay**
@@ -41,10 +63,10 @@ Map-overlay stutter fix, glide-bomb cliff clearance, 8-slot nose-focus target ma
 
 ## [1.0.6]
 
-Repository cleanup and documentation alignment.
+Documentation updates.
 
 ### Changed
-- **Documentation & repo cleanup:** updated `README.md` to document the `<mod folder>/data/` storage path accurately and removed unused internal HTML prototypes from `docs/prototypes/`.
+- **Documentation alignment:** updated `README.md` to document the `<mod folder>/data/` storage path accurately.
 
 ## [1.0.5]
 
@@ -115,7 +137,7 @@ Initial release for **Nuclear Option** (`0.35.4+`, BepInEx 5.x, single DLL, zero
 - **Adaptive Learning & Anti-Overlearning Guards:** tracks effective salvo size and release angle from player and allied hits across sorties, discards incomplete laser episodes on player loss, and decays inflated salvo floors after clean kill streaks.
 - **Physical 20-OSB MFD Console & Settings:** procedural weapon silhouettes, 5 doctrine presets with drag-to-reorder target classes, `MILITARY / SIMPLE` terminology toggle (EN/RU), 5 accent tokens, 4 world reticle styles, `STREAK / KILLFEED` toggles, `80-120%` scale, opt-in 2nd-screen/hardware USB MFD web export (`127.0.0.1:7842`), compact translucent radial wheel, and a replayable 6-step tutorial tour. Full-frame `1920×1080` MFD showcase screenshots included in `docs/media/`.
 - **3 Procedural Sound Packs:** `Tactical`, `Ace Combat`, and `Analog` avionics audio synthesized in code.
-- **Flight Recorder & Offline CSV Telemetry:** local 4 Hz state/decision trace (saved locally to your `SALVO` user folder as `flight_recorder.csv`) and vanilla-rule outcome telemetry (`combat_telemetry.csv`) with non-destructive rotation and `FORCE TEL` override.
+- **Flight Recorder & Offline CSV Telemetry:** local 4 Hz state/decision trace (saved inside `<mod folder>/data/flight_recorder.csv`) and vanilla-rule outcome telemetry (`combat_telemetry.csv`) with non-destructive rotation and `FORCE TEL` override.
 - **Post-Death Cleanup Guard:** fixed a null-aircraft dereference in `WsoCombatHud.UpdateVisuals` so world markers and overlays clear reliably when the player aircraft is destroyed.
 - **Multiplayer Client Passive Mode:** MP clients automatically run read-only (no auto-fire, auto-flares, Laser PD, jamming pods, or battery drain) while keeping the notch cue and MFD viewable.
 - **Input-Focus Hotkey Safety:** mod hotkeys yield cleanly when typing in chat or text inputs.

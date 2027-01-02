@@ -13,7 +13,7 @@ namespace SALVO
     // what shots did; this records what was happening between them.
     // - Samples the live aircraft + fire-control intent at 4 Hz (sim time).
     // - Discrete events (sortie start/loss, priority zone) are written immediately.
-    // - Append-only on disk (Documents/SALVO/flight_recorder.csv); rotation archives with a
+    // - Append-only on disk (<mod folder>/data/flight_recorder.csv); rotation archives with a
     //   timestamp and NEVER deletes (same rule as combat telemetry).
     public sealed class WsoFlightRecorder
     {

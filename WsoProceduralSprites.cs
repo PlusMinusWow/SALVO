@@ -39,6 +39,8 @@ namespace SALVO
 
         // Combat HUD & Wheel overlays
         public static Sprite BracketCorner { get; private set; }
+        public static Sprite SpotSeen { get; private set; }
+        public static Sprite SpotHarmless { get; private set; }
         public static Sprite PreLockDiamond { get; private set; }
         public static Sprite NotchChevron { get; private set; }
         public static Sprite JamArc { get; private set; }
@@ -120,7 +122,9 @@ namespace SALVO
             EdgeGlowStripV = MakeEdgeGlowStripV(4, 64);
 
             // HUD & Wheel overlays
-            BracketCorner = MakeBracketCorner(48, 4.2f);
+            BracketCorner = MakeBracketCorner(64, 3.2f);
+            SpotSeen = MakeSpotSeen(32);
+            SpotHarmless = MakeSpotHarmless(32);
             PreLockDiamond = MakePreLockDiamond(48, 3.8f);
             NotchChevron = MakeNotchChevron(64);
             JamArc = MakeJamArc(64);
@@ -686,8 +690,8 @@ namespace SALVO
             var pixels = new Color32[size * size];
             // Inset the L by a padding margin so the neon bloom fades out inside the texture
             // instead of being cut flat at the sprite edges (made markers look clipped).
-            float pad = size * 0.20f;
-            float armLen = size * 0.78f;
+            float pad = size * 0.24f;
+            float armLen = size * 0.46f;
             float half = thickness * 0.5f;
             float cornerX = pad + half;
             float cornerY = size - pad - half;
@@ -699,7 +703,47 @@ namespace SALVO
                     // Top-left L-bracket: horizontal arm along the top, vertical arm down the left.
                     float dTop = SdBox(p, new Vector2(cornerX + armLen * 0.5f, cornerY), new Vector2(armLen * 0.5f, half));
                     float dLeft = SdBox(p, new Vector2(cornerX, cornerY - armLen * 0.5f), new Vector2(half, armLen * 0.5f));
-                    pixels[y * size + x] = WhiteA(GlowFill(Mathf.Min(dTop, dLeft), 4.2f, 0.52f));
+                    pixels[y * size + x] = WhiteA(GlowFill(Mathf.Min(dTop, dLeft), 3.2f, 0.52f));
+                }
+            }
+            return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);
+        }
+
+        // Crisp hollow avionics diamond tick ("WSO sees this enemy"), 32x32 with generous padding.
+        private static Sprite MakeSpotSeen(int size)
+        {
+            var pixels = new Color32[size * size];
+            Vector2 t = new Vector2(0.50f, 0.84f);
+            Vector2 b = new Vector2(0.50f, 0.16f);
+            Vector2 l = new Vector2(0.16f, 0.50f);
+            Vector2 r = new Vector2(0.84f, 0.50f);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    var p = new Vector2((x + 0.5f) / size, (y + 0.5f) / size);
+                    float d = Mathf.Min(Mathf.Min(SdSegment(p, t, r), SdSegment(p, r, b)),
+                                        Mathf.Min(SdSegment(p, b, l), SdSegment(p, l, t))) - 0.042f;
+                    pixels[y * size + x] = WhiteA(GlowFill(d * size, 1.6f, 0.16f, 0.65f));
+                }
+            }
+            return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);
+        }
+
+        // Crisp hollow circle with diagonal slash ("harmless / unarmed or ignored"), 32x32 padded.
+        private static Sprite MakeSpotHarmless(int size)
+        {
+            var pixels = new Color32[size * size];
+            Vector2 c = new Vector2(0.50f, 0.50f);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    var p = new Vector2((x + 0.5f) / size, (y + 0.5f) / size);
+                    float ring = Mathf.Abs(Vector2.Distance(p, c) - 0.32f) - 0.042f;
+                    float slash = SdSegment(p, new Vector2(0.23f, 0.23f), new Vector2(0.77f, 0.77f)) - 0.042f;
+                    float d = Mathf.Min(ring, slash);
+                    pixels[y * size + x] = WhiteA(GlowFill(d * size, 1.6f, 0.16f, 0.65f));
                 }
             }
             return FinalizeSprite(size, size, pixels, true, TextureWrapMode.Clamp, Vector4.zero);

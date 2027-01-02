@@ -556,6 +556,7 @@ namespace SALVO
                 bool mpHostOnly = isMpClient && (i < 4 || i == 8);
                 bool isTelPause = i == 7 && telPaused;
                 bool isTelForce = i == 7 && telForced;
+                bool showMasterSafe = masterSafe && i < 4;
                 // 5-color semantic switchboard: EW Jammer/Pod = Purple, Learning/Telemetry/Map/Notch = Blue, Flares/Laser = Original Green
                 Color onAccent = (i == 1 || i == 3) ? WsoTheme.EwViolet
                     : ((i == 4 || i == 5 || i == 6 || i == 7 || i == 8) ? WsoTheme.TacticalBlue : WsoTheme.Phosphor);
@@ -571,9 +572,9 @@ namespace SALVO
                 v.TitleTxt.color = (on && !mpHostOnly) ? WsoTheme.TextPrimary : WsoTheme.TextSub;
                 v.SubTxt.text = subs[i];
                 v.SubTxt.color = (isTelPause || isTelForce) ? WsoTheme.CombatAmber : ((on && !mpHostOnly) ? WsoTheme.TextSub : WsoTheme.TextMuted);
-                v.Led.color = (isTelPause || isTelForce) ? WsoTheme.CombatAmber : ((on && !mpHostOnly) ? onAccent : WsoTheme.TextMuted);
+                v.Led.color = showMasterSafe ? WsoTheme.TextMuted
+                    : ((isTelPause || isTelForce) ? WsoTheme.CombatAmber : ((on && !mpHostOnly) ? onAccent : WsoTheme.TextMuted));
                 v.StateTxt.gameObject.SetActive(!mpHostOnly);
-                bool showMasterSafe = masterSafe && i < 4;
                 if (showMasterSafe)
                 {
                     v.StateTxt.text = ru ? "МАСТЕР СЕЙФ" : "MASTER SAFE";
@@ -1157,7 +1158,7 @@ namespace SALVO
                 new[] { "AA RINGS", "Draws enemy SAM/AA range circles and combat heat zones on the map. Gear: what to draw." },
                 new[] { "NOTCH 3D", "Shows the 90 deg break direction against a radar missile. Gear: arrow+banner / arrow only / banner only." },
                 new[] { "SELF-LEARN", "Tunes salvo sizes, launch arcs and range from combat outcomes. Gear: what to apply or observe-only." },
-                new[] { "TELEMETRY", "Logs vanilla combat outcomes to Documents/SALVO/combat_telemetry.csv. Gear: force recording + status." },
+                new[] { "TELEMETRY", "Logs vanilla combat outcomes to <mod folder>/data/combat_telemetry.csv. Gear: force recording + status." },
                 new[] { "AAM INTERCEPT", "Uses air-to-air missiles against incoming missiles. Default mode is AUTO (picks per threat). Click cycles Self -> Allies+Self -> Off; gear opens all modes including AUTO with details." }
             };
             string[][] tipsRu =
@@ -1169,7 +1170,7 @@ namespace SALVO
                 new[] { "КРУГИ ПВО", "Рисует радиусы ЗРК/ПВО и зоны боёв на карте. Шестерёнка: что именно рисовать." },
                 new[] { "СТРЕЛКА 90", "Показывает направление отворота 90° от радарной ракеты. Шестерёнка: стрелка+баннер / только стрелка / только баннер." },
                 new[] { "САМООБУЧЕНИЕ", "Подстраивает залп, угол и дальность по бою. Шестерёнка: что применять или режим наблюдения." },
-                new[] { "ТЕЛЕМЕТРИЯ", "Пишет статистику чистой игры в Documents/SALVO/combat_telemetry.csv. Шестерёнка: принудительная запись и статус." },
+                new[] { "ТЕЛЕМЕТРИЯ", "Пишет статистику чистой игры в <папка мода>/data/combat_telemetry.csv. Шестерёнка: принудительная запись и статус." },
                 new[] { "ПЕРЕХВАТ В-В", "Ракеты В-В по входящим ракетам. Режим по умолчанию — АВТО (выбор по угрозе). Клик: Свои > Союз+свои > Выкл; шестерёнка открывает все режимы, включая АВТО." }
             };
 

@@ -157,6 +157,10 @@ namespace SALVO
             public bool HasDistCache;
             public int LastAlign;
             public bool LastCompact;
+            public int LastConvoyCount;
+            public string LastConvoySuffix;
+            public bool LastConvoyRu;
+            public string LastTagConvoySuffix;
         }
 
         // One frame's marker request, collected before stable slot binding.
@@ -1090,29 +1094,44 @@ namespace SALVO
             catch { return true; }
         }
 
+        private static readonly float[] CornerSignX = { -1f, 1f, 1f, -1f };
+        private static readonly float[] CornerSignY = { 1f, 1f, -1f, -1f };
+        private static readonly float[] CornerRotZ = { 0f, -90f, 180f, 90f };
+
         private static Image[] CreateFourCornerBracket(Transform parent, Sprite cornerSp, float armSize, float halfSpan, Color col)
         {
             var corners = new Image[4];
-            float[] rx = { -halfSpan, halfSpan, halfSpan, -halfSpan };
-            float[] ry = { halfSpan, halfSpan, -halfSpan, -halfSpan };
-            float[] rots = { 0f, -90f, 180f, 90f };
-
             for (int i = 0; i < 4; i++)
             {
                 var img = WsoTheme.CreateImage(parent, "C" + i, cornerSp, col);
-                var rt = img.rectTransform;
-                rt.anchorMin = new Vector2(0.5f, 0.5f);
-                rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.pivot = new Vector2(0f, 1f);
-                // The bracket sprite now carries a 20% bloom-safe inset; push the quad outward
-                // by that inset so the visible L corner stays exactly on the bracket span.
-                float inset = armSize * 0.20f;
-                rt.anchoredPosition = new Vector2(rx[i] + Mathf.Sign(rx[i]) * inset, ry[i] + Mathf.Sign(ry[i]) * inset);
-                rt.sizeDelta = new Vector2(armSize, armSize);
-                rt.localRotation = Quaternion.Euler(0f, 0f, rots[i]);
+                img.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                img.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
                 corners[i] = img;
             }
+            PositionFourCornerBracket(corners, halfSpan, halfSpan, armSize);
             return corners;
+        }
+
+        // Symmetric center pivot: -90/180/90 rotations never swing corners inward into a double-box.
+        // Shared by standard squares and wide convoy boxes (dirty-checked, zero per-frame allocation).
+        private static void PositionFourCornerBracket(Image[] corners, float halfSpanX, float halfSpanY, float armSize)
+        {
+            if (corners == null || corners.Length < 4) return;
+            // Sprite corner sits at 0.24*size + half thickness from the edge => 0.235*armSize from quad center.
+            float inset = armSize * 0.235f;
+            for (int i = 0; i < 4; i++)
+            {
+                var c = corners[i];
+                if (c == null) continue;
+                var rt = c.rectTransform;
+                if (rt.pivot != new Vector2(0.5f, 0.5f)) rt.pivot = new Vector2(0.5f, 0.5f);
+                Vector2 pos = new Vector2(CornerSignX[i] * (halfSpanX - inset), CornerSignY[i] * (halfSpanY - inset));
+                Vector2 sz = new Vector2(armSize, armSize);
+                Quaternion rot = Quaternion.Euler(0f, 0f, CornerRotZ[i]);
+                if (rt.anchoredPosition != pos) rt.anchoredPosition = pos;
+                if (rt.sizeDelta != sz) rt.sizeDelta = sz;
+                if (rt.localRotation != rot) rt.localRotation = rot;
+            }
         }
 
         private static void CreateHudDivider(Transform parent, float x)

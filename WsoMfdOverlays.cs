@@ -156,7 +156,7 @@ namespace SALVO
         private Action<int, int> _unitMove;
         private Action _unitReset;
 
-        // HUD Icon Legend Modal (10 rows: 2 cols x 5 rows)
+        // HUD Icon Legend Modal (12 rows: 2 cols x 6 rows, incl. SpotSeen / SpotHarmless)
         private GameObject _legendRoot;
         private Image _legendBorder;
         private TMP_Text _legendTitle;
@@ -167,10 +167,10 @@ namespace SALVO
         private int _legendPage; // 0 = HUD Status Icons, 1 = 8-Slot Target Square
         private GameObject _legendPage0Root;
         private GameObject _legendPage1Root;
-        private readonly Image[] _legendRowBds = new Image[10];
-        private readonly Image[] _legendIcons = new Image[10];
-        private readonly TMP_Text[] _legendTitles = new TMP_Text[10];
-        private readonly TMP_Text[] _legendDescs = new TMP_Text[10];
+        private readonly Image[] _legendRowBds = new Image[12];
+        private readonly Image[] _legendIcons = new Image[12];
+        private readonly TMP_Text[] _legendTitles = new TMP_Text[12];
+        private readonly TMP_Text[] _legendDescs = new TMP_Text[12];
         private readonly TMP_Text[] _slotLegendTitles = new TMP_Text[8];
         private readonly TMP_Text[] _slotLegendDescs = new TMP_Text[8];
         private readonly TMP_Text[] _slotDiagramTags = new TMP_Text[8];
@@ -440,7 +440,7 @@ namespace SALVO
             Stretch(_confirmRoot.GetComponent<RectTransform>());
             var scrim = _confirmRoot.GetComponent<Image>();
             scrim.sprite = WsoProceduralSprites.Solid;
-            scrim.color = new Color(0.01f, 0.02f, 0.03f, 0.82f);
+            scrim.color = WsoTheme.ScrimBackdrop;
             scrim.raycastTarget = true;
 
             var card = MakeCard(_confirmRoot.transform, "Card", WsoTheme.ModalSolid, WsoTheme.CombatAmber, out _, out _confirmBorder);
@@ -514,7 +514,7 @@ namespace SALVO
             Stretch(_subRoot.GetComponent<RectTransform>());
             var scrim = _subRoot.GetComponent<Image>();
             scrim.sprite = WsoProceduralSprites.Solid;
-            scrim.color = new Color(0.01f, 0.02f, 0.03f, 0.82f);
+            scrim.color = WsoTheme.ScrimBackdrop;
             scrim.raycastTarget = true;
 
             var card = MakeCard(_subRoot.transform, "Card", WsoTheme.ModalSolid, WsoTheme.Phosphor, out _, out _subBorder);
@@ -779,8 +779,8 @@ namespace SALVO
                         : (tel.IsPaused ? (ru ? "пауза: " + WsoTheme.SanitizeAscii(tel.PauseReason) : "paused: " + WsoTheme.SanitizeAscii(tel.PauseReason))
                         : (ru ? "активна" : "active"));
                     note = ru
-                        ? "Пишет статистику чистой игры в Documents/SALVO/combat_telemetry.csv. Принудительная запись игнорирует проверку модов. Сейчас: " + status + "."
-                        : "Writes vanilla combat outcomes to Documents/SALVO/combat_telemetry.csv. Force ignores mod checks. Now: " + status + ".";
+                        ? "Пишет статистику чистой игры в <папка мода>/data/combat_telemetry.csv. Принудительная запись игнорирует проверку модов. Сейчас: " + status + "."
+                        : "Writes vanilla combat outcomes to <mod folder>/data/combat_telemetry.csv. Force ignores mod checks. Now: " + status + ".";
                     rows = 1;
                     break;
                 case 8:
@@ -820,7 +820,7 @@ namespace SALVO
             Stretch(_detailRoot.GetComponent<RectTransform>());
             var scrim = _detailRoot.GetComponent<Image>();
             scrim.sprite = WsoProceduralSprites.Solid;
-            scrim.color = new Color(0.01f, 0.02f, 0.03f, 0.82f);
+            scrim.color = WsoTheme.ScrimBackdrop;
             scrim.raycastTarget = true;
 
             var card = MakeCard(_detailRoot.transform, "Card", WsoTheme.ModalSolid, WsoTheme.Phosphor, out _, out _detailBorder);
@@ -906,7 +906,7 @@ namespace SALVO
             Stretch(_unitRoot.GetComponent<RectTransform>());
             var scrim = _unitRoot.GetComponent<Image>();
             scrim.sprite = WsoProceduralSprites.Solid;
-            scrim.color = new Color(0.01f, 0.02f, 0.03f, 0.82f);
+            scrim.color = WsoTheme.ScrimBackdrop;
             scrim.raycastTarget = true;
 
             var card = MakeCard(_unitRoot.transform, "Card", WsoTheme.ModalSolid, WsoTheme.Phosphor, out _, out _unitBorder);
@@ -1090,7 +1090,7 @@ namespace SALVO
         }
 
         // =====================================================================
-        // HUD Icon Legend Modal (2 cols x 5 rows, 10 exact sprite swatches)
+        // HUD Icon Legend Modal (2 cols x 6 rows, 12 exact sprite swatches)
         // =====================================================================
         private void BuildLegendModal(Transform parent)
         {
@@ -1099,7 +1099,7 @@ namespace SALVO
             Stretch(_legendRoot.GetComponent<RectTransform>());
             var scrim = _legendRoot.GetComponent<Image>();
             scrim.sprite = WsoProceduralSprites.Solid;
-            scrim.color = new Color(0.01f, 0.02f, 0.03f, 0.82f);
+            scrim.color = WsoTheme.ScrimBackdrop;
             scrim.raycastTarget = true;
 
             var card = MakeCard(_legendRoot.transform, "Card", WsoTheme.ModalSolid, WsoTheme.Phosphor, out _, out _legendBorder);
@@ -1107,7 +1107,7 @@ namespace SALVO
             crt.anchorMin = new Vector2(0.5f, 0.5f);
             crt.anchorMax = new Vector2(0.5f, 0.5f);
             crt.pivot = new Vector2(0.5f, 0.5f);
-            crt.sizeDelta = new Vector2(660f, 456f);
+            crt.sizeDelta = new Vector2(660f, 514f);
 
             _legendTitle = MakeText(card.transform, "Title", "", 15f, WsoTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
             WsoTheme.SetRect(_legendTitle.rectTransform, 22f, 16f, 380f, 26f);
@@ -1134,10 +1134,10 @@ namespace SALVO
             const float GapX = 12f;
             const float GapY = 8f;
 
-            for (int i = 0; i < 10; i++)
+            for (int i = 0; i < 12; i++)
             {
-                int col = i / 5;
-                int row = i % 5;
+                int col = i / 6;
+                int row = i % 6;
                 float rx = StartX + col * (ColW + GapX);
                 float ry = StartY + row * (RowH + GapY);
 
@@ -1170,7 +1170,7 @@ namespace SALVO
             var diagCard = MakeCard(_legendPage1Root.transform, "SquareDiagram", WsoTheme.GunmetalCard, WsoTheme.FrameMuted, out _, out _);
             WsoTheme.SetRect(diagCard.GetComponent<RectTransform>(), 22f, 56f, 224f, 250f);
 
-            var sqBox = MakeCard(diagCard.transform, "TargetSquare", new Color(0.06f, 0.11f, 0.16f, 0.7f), WsoTheme.WorldBlue, out _, out _);
+            var sqBox = MakeCard(diagCard.transform, "TargetSquare", new Color(0.06f, 0.11f, 0.16f, 0.97f), WsoTheme.WorldBlue, out _, out _);
             WsoTheme.SetRect(sqBox.GetComponent<RectTransform>(), 82f, 95f, 60f, 60f);
             var sqCenter = MakeText(sqBox.transform, "Tgt", "TGT", 11f, WsoTheme.TextMuted, TextAlignmentOptions.Center, FontStyles.Bold);
             Stretch(sqCenter.rectTransform);
@@ -1226,7 +1226,7 @@ namespace SALVO
             _legendPage1Root.SetActive(false);
 
             var closeBtn = MakeCard(card.transform, "CloseBtn", WsoTheme.GunmetalElev, WsoTheme.FrameMuted, out _, out _legendCloseBd);
-            WsoTheme.SetRect(closeBtn.GetComponent<RectTransform>(), (660f - 180f) * 0.5f, 396f, 180f, 40f);
+            WsoTheme.SetRect(closeBtn.GetComponent<RectTransform>(), (660f - 180f) * 0.5f, 454f, 180f, 40f);
             _legendCloseTxt = MakeText(closeBtn.transform, "Txt", "CLOSE", 12.5f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             Stretch(_legendCloseTxt.rectTransform);
             AddClick(closeBtn, () =>
@@ -1284,29 +1284,29 @@ namespace SALVO
                     ? new[] { "1. ВИЖУ", "2. ПРИЧИНА", "3. ЗАЛП", "4. РЭБ", "5. ОРУЖИЕ", "6. РЕЖИМ", "7. ДИСТ.", "8. ГОТОВ" }
                     : new[] { "1. SEEN", "2. HOLD", "3. SALVO", "4. EW", "5. WEAPON", "6. MODE", "7. DIST", "8. READY" };
                 string[] sTitles = ru
-                    ? new[] { "1. ЛВ · СТАТУС", "2. ВЕРХ · ПРИЧИНА", "3. ПВ · ЗАЛП / ПРО", "4. ЛЕВО · РЭБ / ЛАЗЕР", "5. ПРАВО · ОРУЖИЕ", "6. ЛН · РЕЖИМ", "7. НИЗ · ДИСТАНЦИЯ", "8. ПН · ГОТОВНОСТЬ" }
-                    : new[] { "1. TL · STATUS", "2. TOP · HOLD / WHY", "3. TR · SALVO / PD", "4. LEFT · EW / LASER", "5. RIGHT · WEAPON", "6. BL · MODE", "7. BOTTOM · DIST", "8. BR · READY / PK" };
+                    ? new[] { "1. ЛВ · СТАТУС", "2. ВЕРХ · ПРИЧИНА", "3. ПВ · ЗАЛП", "4. ЛЕВО · РЭБ", "5. ПРАВО · ОРУЖИЕ", "6. ЛН · РЕЖИМ", "7. НИЗ · ДИСТАНЦИЯ", "8. ПН · ГОТОВНОСТЬ" }
+                    : new[] { "1. TL · STATUS", "2. TOP · HOLD / WHY", "3. TR · SALVO", "4. LEFT · EW", "5. RIGHT · WEAPON", "6. BL · MODE", "7. BOTTOM · DIST", "8. BR · READY" };
                 string[] sDescs = ru
                     ? (plain
                         ? new[]
                         {
                             "ВИЖУ / ПЕРЕХ / ГОТОВ — видит ли помощник цель",
-                            "Почему ждёт: ДАЛЕКО, УГОЛ, СКАЛА, ДОКТР.",
-                            "Сколько ракет уже летит или перехват лазером",
-                            "Ставит помехи РЭБ или держит лазер на цели",
-                            "Чем собирается стрелять (ракета / бомба / пушка)",
-                            "Особый режим (ИК-задержка или экономия пушки)",
+                            "Почему ждёт: ДАЛЕКО, УГОЛ, СКОРОСТЬ, СКАЛА, ДОКТР.",
+                            "Сколько ракет уже летит (пусто, когда нет активных)",
+                            "Активная помеха РЭБ (JAM) по этой цели",
+                            "Совместимый с целью подвес (ракета / бомба / пушка)",
+                            "Особый режим (пусто в рамке носового фокуса)",
                             "Дистанция до цели в км или время подлёта",
                             "ПУСК / % попадания — цель готова к огню"
                         }
                         : new[]
                         {
                             "SEEN / NEXT / RDY — захват и статус WSO",
-                            "Гейт: ДАЛЕКО, УГОЛ, СКАЛА, КД, ДОКТР., БРОНЯ",
-                            "Летящий залп (x2) или перехват ПРО (PD)",
-                            "Активный канал РЭБ (JAM) или ЛЦУ (LSR)",
-                            "Выбранный подвес (AAM, AGM, GUN, CCIP)",
-                            "Режим пуска (IR, BVR, ECO)",
+                            "Гейт: ДАЛЕКО, УГОЛ, СКОРОСТЬ, СКАЛА, КД, ДОКТР., БРОНЯ",
+                            "Летящий залп (x2) или приоритет (пусто без активных)",
+                            "Активный канал РЭБ (JAM) по этой цели",
+                            "Совместимый с целью подвес (AAM, AGM, GUN, CCIP)",
+                            "Режим пуска (пусто в рамке носового фокуса)",
                             "Дальность (12.4k) или TTI подлёта ракеты",
                             "Шанс поражения Pk% или готовность к пуску"
                         })
@@ -1314,22 +1314,22 @@ namespace SALVO
                         ? new[]
                         {
                             "SEEN / NEXT / RDY — whether WSO tracks this target",
-                            "Why holding: FAR, TURN, ROCK, DOCT, NO AMMO",
-                            "Missiles already inbound or laser intercept",
-                            "Jamming radar or laser-guiding onto target",
-                            "Weapon picked for this target (missile / gun)",
-                            "Special mode (IR delay or gun-save mode)",
+                            "Why holding: FAR, TURN, SPEED, ROCK, DOCT, NO AMMO",
+                            "Missiles already inbound (empty when none)",
+                            "Active ECM jam link (JAM) on this target",
+                            "Compatible store for this target (missile / gun)",
+                            "Launch mode (empty in nose-focus bracket)",
                             "Distance in km or missile impact timer",
                             "GO / hit chance — target ready to fire"
                         }
                         : new[]
                         {
                             "SEEN / NEXT / RDY — WSO track & switch state",
-                            "Gate: FAR, TURN, ROCK, RELD, DOCT, ARMOR",
-                            "Inbound salvo count (x2) or Laser PD",
-                            "Active ECM jam link (JAM) or Laser (LSR)",
-                            "Assigned store (AAM, AGM, GUN, CCIP)",
-                            "Launch mode tag (IR, BVR, ECO)",
+                            "Gate: FAR, TURN, SPEED, ROCK, RELD, DOCT, ARMOR",
+                            "Inbound salvo count (x2) or priority (empty if none)",
+                            "Active ECM jam link (JAM) only",
+                            "Compatible store (only weapons able to hit this target)",
+                            "Launch mode tag (empty in nose-focus bracket)",
                             "Range (12.4k) or incoming missile TTI",
                             "Ready state (GO) or estimated Pk%"
                         });
@@ -1342,8 +1342,8 @@ namespace SALVO
                 if (_slotCodesNote != null)
                 {
                     _slotCodesNote.text = ru
-                        ? "Коды ожидания (слот 2): ДАЛЕКО = вне дальности · УГОЛ = доверни нос · СКАЛА = рельеф перекрывает траекторию (вкл. планирующие бомбы) · ДОКТР. = запрещено доктриной · НЕТ БК = пустой подвес · БРОНЯ = оружие не пробьёт. Показываются только активные сейчас метки."
-                        : "Hold codes (slot 2): FAR = out of range · TURN = align nose · ROCK = terrain/cliff blocks trajectory (incl. glide bombs) · DOCT = blocked by doctrine · NO AMMO = empty store · ARMOR = insufficient penetration. Only active cues are shown at once.";
+                        ? "Коды ожидания (слот 2, только для этой цели): ДАЛЕКО · УГОЛ · СКОРОСТЬ · СКАЛА · КД · ЗАЛП · ЛАЗЕР (только при лазерном подвесе) · ДОКТР. · НЕТ БК · БРОНЯ. Слот 5 показывает только оружие, совместимое с целью; слот 4 — JAM только при активной помехе."
+                        : "Hold codes (slot 2, per target only): FAR · TURN · SPEED · ROCK · RELD · SALVO · LASER (laser-guided store only) · DOCT · NO AMMO · ARMOR. Slot 5 shows only weapons compatible with this target; slot 4 shows JAM only for an active jam link.";
                 }
                 return;
             }
@@ -1359,7 +1359,9 @@ namespace SALVO
                 WsoProceduralSprites.GetIntentIcon(WsoIntentIcon.Standby),
                 WsoProceduralSprites.GetIntentIcon(WsoIntentIcon.MpPassive),
                 WsoProceduralSprites.IconLaser,
-                WsoProceduralSprites.IconJamWave
+                WsoProceduralSprites.IconJamWave,
+                WsoProceduralSprites.SpotSeen,
+                WsoProceduralSprites.SpotHarmless
             };
 
             Color[] colors =
@@ -1373,12 +1375,14 @@ namespace SALVO
                 WsoTheme.GetIntentColor(WsoIntentIcon.Standby, ap),
                 WsoTheme.GetIntentColor(WsoIntentIcon.MpPassive, ap),
                 WsoTheme.Phosphor,
-                WsoTheme.EwViolet
+                WsoTheme.EwViolet,
+                new Color(0.28f, 0.96f, 0.74f, 0.84f),
+                new Color(0.68f, 0.74f, 0.78f, 0.70f)
             };
 
             string[] titles = ru
-                ? new[] { "ПУСК", "ДИСТ.", "ДОВЕРНИ", "НАБОР", "ЗАЛП", "БАЗА", "ОЖИД.", "ПАССИВ", "ЛАЗЕР", "РЭБ / 90°" }
-                : new[] { "FIRE", "RANGE", "ALIGN", "CLIMB", "HOLD", "RTB", "SAFE", "MP", "LASER PD", "ECM / 90°" };
+                ? new[] { "ПУСК", "ДИСТ.", "ДОВЕРНИ", "НАБОР", "ЗАЛП", "БАЗА", "ОЖИД.", "ПАССИВ", "ЛАЗЕР", "РЭБ / 90°", "ВИЖУ", "БЕЗВРЕДНАЯ" }
+                : new[] { "FIRE", "RANGE", "ALIGN", "CLIMB", "HOLD", "RTB", "SAFE", "MP", "LASER PD", "ECM / 90°", "SEEN", "HARMLESS" };
 
             string[] descs = ru
                 ? new[]
@@ -1389,10 +1393,12 @@ namespace SALVO
                     "Набор высоты / обход рельефа",
                     "Ждёт залп / лазер / ARMOR",
                     "Пуст / на базу для БП",
-                    "Ожидание · ● = цель видна",
+                    "Ожидание · враг виден",
                     "MP-клиент (только просмотр)",
                     "Перехват ракет лазером",
-                    "РЭБ / AUTO-THR 0% от ИК"
+                    "РЭБ / AUTO-THR 0% от ИК",
+                    "Мод видит врага",
+                    "Безвредная цель (без вооружения или игнорируется)"
                 }
                 : new[]
                 {
@@ -1402,13 +1408,15 @@ namespace SALVO
                     "Climb / clear terrain arc",
                     "Waiting salvo / laser / ARMOR",
                     "Winchester / rearm at base",
-                    "Standby · ● = observed contact",
+                    "Standby · enemy seen",
                     "Read-only MP client",
                     "Intercepting incoming missiles",
-                    "ECM jam / AUTO-THR 0% on IR"
+                    "ECM jam / AUTO-THR 0% on IR",
+                    "WSO tracks this enemy",
+                    "Harmless target (unarmed or ignored low-threat unit)"
                 };
 
-            for (int i = 0; i < 10; i++)
+            for (int i = 0; i < 12; i++)
             {
                 Color c = colors[i];
                 if (_legendIcons[i] != null)
@@ -1443,7 +1451,7 @@ namespace SALVO
                 sc.transform.SetParent(_tourRoot.transform, false);
                 var img = sc.GetComponent<Image>();
                 img.sprite = WsoProceduralSprites.Solid;
-                img.color = new Color(0.01f, 0.02f, 0.03f, 0.82f);
+                img.color = WsoTheme.ScrimBackdrop;
                 img.raycastTarget = true;
                 _tourScrims[i] = img;
             }
@@ -1519,7 +1527,7 @@ namespace SALVO
             // Steps 1..6: Floating Spotlight Callout Card
             _tourCallout = MakeCard(_tourRoot.transform, "CalloutCard", WsoTheme.ModalSolid, WsoTheme.Phosphor, out _, out _tourCalloutBorder);
             _tourCalloutRt = _tourCallout.GetComponent<RectTransform>();
-            _tourCalloutRt.sizeDelta = new Vector2(416f, 182f);
+            _tourCalloutRt.sizeDelta = new Vector2(416f, 194f);
 
             _tourStepBadge = MakeText(_tourCallout.transform, "Badge", "1 / 6", 12f, WsoTheme.BlueBright, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
             WsoTheme.SetRect(_tourStepBadge.rectTransform, 18f, 12f, 80f, 20f);
@@ -1535,10 +1543,10 @@ namespace SALVO
 
             _tourStepBody = MakeText(_tourCallout.transform, "Body", "", 12f, WsoTheme.TextSub, TextAlignmentOptions.TopLeft, FontStyles.Normal);
             _tourStepBody.textWrappingMode = TextWrappingModes.Normal;
-            WsoTheme.SetRect(_tourStepBody.rectTransform, 18f, 66f, 380f, 64f);
+            WsoTheme.SetRect(_tourStepBody.rectTransform, 18f, 66f, 380f, 76f);
 
             var backBtn = MakeCard(_tourCallout.transform, "BackBtn", WsoTheme.GunmetalElev, WsoTheme.FrameMuted, out _, out _);
-            WsoTheme.SetRect(backBtn.GetComponent<RectTransform>(), 18f, 134f, 118f, 34f);
+            WsoTheme.SetRect(backBtn.GetComponent<RectTransform>(), 18f, 146f, 118f, 34f);
             _tourBackTxt = MakeText(backBtn.transform, "Txt", "BACK", 12f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             Stretch(_tourBackTxt.rectTransform);
             AddClick(backBtn, () =>
@@ -1549,7 +1557,7 @@ namespace SALVO
             });
 
             var nextBtn = MakeCard(_tourCallout.transform, "NextBtn", WsoTheme.GunmetalElev, WsoTheme.Phosphor, out _, out _);
-            WsoTheme.SetRect(nextBtn.GetComponent<RectTransform>(), 244f, 134f, 154f, 34f);
+            WsoTheme.SetRect(nextBtn.GetComponent<RectTransform>(), 244f, 146f, 154f, 34f);
             _tourNextTxt = MakeText(nextBtn.transform, "Txt", "NEXT", 12f, WsoTheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
             Stretch(_tourNextTxt.rectTransform);
             AddClick(nextBtn, () =>
@@ -1673,14 +1681,14 @@ namespace SALVO
                 PlaceSpotlight(20f, 106f, 584f, 426f, 624f, 190f);
                 _tourStepTitle.text = ru ? "СТИЛЬ МЕТОК И ЦВЕТ" : "RETICLES & ACCENT COLOR";
                 _tourStepBody.text = ru
-                    ? "Вкладка «Настройки»: смените цветовой акцент из готовых токенов и выберите классическую метку (Скобки, Квадрат, Треугольник, Ромб)."
-                    : "Settings tab: pick a HUD accent preset from the locked palette and switch world target markers between Brackets, Ace Box, Triangle, or Diamond.";
+                    ? "Настройки: акцент и метки (Скобки, Квадрат, Треугольник, Ромб). Малые тики: бирюзовый ромб — мод видит врага, серый перечёркнутый круг — безвредная цель без вооружения. См. легенду иконок [?]."
+                    : "Settings: HUD accent + reticles (Brackets, Ace Box, Triangle, Diamond). World ticks: cyan diamond = WSO sees this enemy, grey slashed circle = harmless / unarmed or ignored low-threat. See the Icon Legend ([?]).";
             }
             else
             {
                 SetFullScrim();
                 _tourHighlight.SetActive(false);
-                WsoTheme.SetRect(_tourCalloutRt, (WinW - 416f) * 0.5f, (WinH - 182f) * 0.5f, 416f, 182f);
+                WsoTheme.SetRect(_tourCalloutRt, (WinW - 416f) * 0.5f, (WinH - 194f) * 0.5f, 416f, 194f);
                 _tourStepTitle.text = ru ? "КЛАВИШИ ПОЛЁТА" : "FLIGHT HOTKEYS";
                 _tourStepBody.text = ru
                     ? "[2] Боевой/Сейф   [3] Колесо доктрин   [4] След. пресет\n[5] Зона (Shift+5 сброс)   [6] Консоль   [F1] Конфиг"
@@ -1709,7 +1717,7 @@ namespace SALVO
 
             _tourHighlight.SetActive(true);
             WsoTheme.SetRect(_tourHighlightRt, hx - 3f, hy - 3f, hw + 6f, hh + 6f);
-            WsoTheme.SetRect(_tourCalloutRt, Mathf.Clamp(cx, 16f, WinW - 432f), Mathf.Clamp(cy, 16f, WinH - 198f), 416f, 182f);
+            WsoTheme.SetRect(_tourCalloutRt, Mathf.Clamp(cx, 16f, WinW - 432f), Mathf.Clamp(cy, 16f, WinH - 210f), 416f, 194f);
         }
 
         private Color GetActiveAccent()

@@ -44,6 +44,9 @@ namespace SALVO
                 _nextGunRescan = 0f;
                 _gunDeselectedId = default;
                 _gunDeselectedUntil = 0f;
+                _lastAutoSelectedStation = -1;
+                _prevObservedStation = -1;
+                _manualStationHoldUntil = 0f;
                 IsWinchester = false;
                 GunFallbackActive = false;
                 _laserLockUpdates.Clear();
@@ -459,25 +462,11 @@ namespace SALVO
                 }
 
                 GlobalPosition aimPt = ac.GlobalPosition() + ac.transform.forward * 50000f;
-                if (ac.IsClientOnly)
-                {
-                    // Match the exact human-player MP path: select active station (syncs CmdSetActiveStation),
-                    // select the target in weaponManager.targetList, then let ws.LaunchMount -> MountedMissile.Fire
-                    // detach the visual store locally, decrement ammo, and send CmdLaunchMissile to the server.
-                    try { ac.SetActiveStation(ws.Number); } catch { }
-                    if (!needsLaser && ac.weaponManager != null && !ac.weaponManager.CheckIsTarget(target))
-                    {
-                        try { ac.weaponManager.AddTargetList(target); addedMpTarget = true; } catch { }
-                    }
-                }
+                if (ac.IsClientOnly) return false;
                 if (ws.WeaponInfo != null && (ws.WeaponInfo.gun || ws.WeaponInfo.fireInterval == 0f))
                     ws.Fire(ac, target);
                 else
                     ws.LaunchMount(ac, target, aimPt);
-                if (addedMpTarget && ac.weaponManager != null)
-                {
-                    try { ac.weaponManager.RemoveTargetList(target); } catch { }
-                }
                 launched = true;
 
                 SetRecentReason(target.persistentID, plan.Reason);
@@ -509,10 +498,7 @@ namespace SALVO
                     list = new List<float>(4);
                     _recentLaunches[target.persistentID] = list;
                 }
-                // Short spawn-grace window (2.0s SP/host, 5.5s MP client for server-spawn RTT) so newly
-                // fired ordnance is counted before entering UnitRegistry, without deadlocking laser locks.
-                float spawnGrace = ac.IsClientOnly ? 5.5f : LaunchSpawnGraceSeconds;
-                list.Add(Time.time + spawnGrace);
+                list.Add(Time.time + LaunchSpawnGraceSeconds);
 
                 // Convoy salvo cooldown: stamp ALL convoy members only once the planned salvo completes
                 // so multi-bomb / custom [3..3] convoy salvos are not hard-capped to 1 shot.
@@ -662,6 +648,8 @@ namespace SALVO
             if (kind <= 0 || target == null) return "";
             string distKmStr = (dist / 1000f).ToString("0.0", CultureInfo.InvariantCulture);
             string tgtName = CueTargetName(target, ru);
+            if (kind == 10)
+                return ru ? $"СКОРОСТЬ / ВЫСОТА -> {tgtName} ({distKmStr} км)" : $"SPEED / ALTITUDE -> {tgtName} ({distKmStr} km)";
             if (kind == 9)
                 return ru ? $"НАБОР - РЕЛЬЕФ ({distKmStr} км)" : $"CLIMB - TERRAIN ({distKmStr} km)";
             if (kind == 8)

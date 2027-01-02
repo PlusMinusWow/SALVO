@@ -82,7 +82,7 @@ namespace SALVO
         private Image _tacZoneImg;
         private RectTransform _tacSelRingRt;
         private Image _tacSelRingImg;
-        private TMP_Text _tacModeTag, _tacRangeLbl, _tacInspTxt, _tacFooterTxt;
+        private TMP_Text _tacModeTag, _tacSensorTxt, _tacRangeLbl, _tacInspTxt, _tacFooterTxt;
         private readonly TMP_Text[] _tacLegendLbl = new TMP_Text[4];
         private readonly Image[] _tacBlips = new Image[RadarBlipPool];
         private readonly TacBlipInfo[] _tacBlipData = new TacBlipInfo[RadarBlipPool];
@@ -786,6 +786,10 @@ namespace SALVO
             _tacModeTag = MakeText(_tacScopeCard.transform, "ModeTag", "", 12f, WsoTheme.WorldPhosphor, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
             WsoTheme.SetRect(_tacModeTag.rectTransform, 18f, 12f, 380f, 22f);
 
+            _tacSensorTxt = MakeText(_tacScopeCard.transform, "SensorRange", "", 9.5f, new Color(WsoTheme.WorldPhosphor.r, WsoTheme.WorldPhosphor.g, WsoTheme.WorldPhosphor.b, 0.72f),
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
+            WsoTheme.SetRect(_tacSensorTxt.rectTransform, 18f, 34f, 380f, 16f);
+
             _tacRngBtn = CreateChamferCard(_tacScopeCard.transform, "RngBtn", new Color(0.025f, 0.055f, 0.038f, 0.85f), WsoTheme.FrameMuted, out _, out _);
             SetTopRight(_tacRngBtn.GetComponent<RectTransform>(), 40f, 10f, 78f, 24f);
             _tacRangeLbl = MakeText(_tacRngBtn.transform, "RngLbl", "36 km", 11.5f, WsoTheme.WorldPhosphor, TextAlignmentOptions.Center, FontStyles.Bold);
@@ -1126,6 +1130,20 @@ namespace SALVO
                 ? (ru ? (plain ? "РАДАР // ВПЕРЁД" : "ТАКТ // НОС ВВЕРХ") : (plain ? "RADAR // FORWARD" : "TAC // NOSE UP"))
                 : (ru ? (plain ? "РАДАР // ГОТОВ" : "ТАКТ // ОЖИДАНИЕ") : (plain ? "RADAR // READY" : "TAC // STANDBY"));
             _tacModeTag.color = acc;
+            if (_tacSensorTxt != null)
+            {
+                if (inFlight)
+                {
+                    WsoMapOverlay.ComputeOwnSensorRanges(ac, out float smallRangeM, out float largeRangeM, out bool radOn);
+                    string sKm = WsoTheme.FmtKm(smallRangeM * 0.001f);
+                    string lKm = WsoTheme.FmtKm(largeRangeM * 0.001f);
+                    string lTag = radOn ? (ru ? "РАД" : "RAD") : (ru ? "ОПТ" : "OPT");
+                    _tacSensorTxt.text = ru
+                        ? $"ВИЗ {sKm}км · {lTag} {lKm}км"
+                        : $"VIS {sKm}km · {lTag} {lKm}km";
+                }
+                else _tacSensorTxt.text = "";
+            }
             _tacBandC.text = ru ? $"БЛИЗ {rngKm / 6}k" : (plain ? $"NEAR {rngKm / 6}k" : $"CLOSE {rngKm / 6}k");
             _tacBandM.text = ru ? $"СРЕД {rngKm / 2}k" : $"MID {rngKm / 2}k";
             _tacBandF.text = ru ? $"ДАЛЬ {rngKm}k" : $"FAR {rngKm}k";

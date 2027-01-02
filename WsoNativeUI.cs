@@ -59,6 +59,8 @@ namespace SALVO
         public Func<WsoResupply> GetResupply;
         public Func<bool> GetShowAaRings;
         public Action<bool> SetShowAaRings;
+        public Func<bool> GetShowOwnSensorRings;
+        public Action<bool> SetShowOwnSensorRings;
         public Func<int> GetReserveAam;
         public Action<int> SetReserveAam;
         public Func<int> GetMfdScale;
@@ -214,6 +216,8 @@ namespace SALVO
                     SetShowResupply = SetShowResupply,
                     GetShowAaRings = GetShowAaRings,
                     SetShowAaRings = SetShowAaRings,
+                    GetShowOwnSensorRings = GetShowOwnSensorRings,
+                    SetShowOwnSensorRings = SetShowOwnSensorRings,
                     GetReserveAam = GetReserveAam,
                     SetReserveAam = SetReserveAam,
                     GetMfdScale = GetMfdScale,
@@ -390,14 +394,6 @@ namespace SALVO
         }
 
         public bool TryHandleEscape() => _mfd != null && _mfd.TryHandleEscape();
-#if DEBUG || SALVO_DIAG
-        public void StartTutorialForDiag(int step = 1) { EnsureBuilt(); _mfd?.StartTutorialForDiag(step); }
-        public void HideOverlaysForDiag() => _mfd?.HideOverlaysForDiag();
-        public void ShowTileSettingsForDiag(int tileIdx) { EnsureBuilt(); _mfd?.ShowTileSettingsForDiag(tileIdx); }
-        public void OpenTopMenuForDiag() { EnsureBuilt(); _mfd?.OpenTopMenuForDiag(); }
-        public void OpenLearningDetailForDiag() { EnsureBuilt(); _mfd?.OpenLearningDetailForDiag(); }
-        public void SelectScopeAndOpenUnitOrderForDiag() { EnsureBuilt(); _mfd?.SelectScopeAndOpenUnitOrderForDiag(); }
-#endif
 
         public void SetMfdVisible(bool visible)
         {

@@ -25,6 +25,13 @@ namespace SALVO
         private TcpListener _listener;
         private Thread _acceptThread;
         private volatile bool _running;
+        private int _acceptGeneration;
+
+        private sealed class AcceptLoopState
+        {
+            public TcpListener Listener;
+            public int Generation;
+        }
         private volatile string _latestStateJson = "{\"inFlight\":false,\"armed\":false,\"preset\":\"AirFirst\",\"doctrine\":\"AirFirst\",\"flr\":true,\"ecm\":true,\"lsr\":true,\"pod\":true,\"aam\":\"Auto\",\"gunAmmo\":0,\"spotted\":0,\"rules\":0,\"rangeM\":36000,\"zone\":null,\"blips\":[]}";
         private float _nextSnapshotTime;
         private float _remoteRangeM = 36000f;
@@ -63,44 +70,51 @@ namespace SALVO
         public void Start()
         {
             if (_running) return;
+            TcpListener listener = null;
             try
             {
-                _listener = new TcpListener(IPAddress.Loopback, Port);
-                _listener.Start();
+                listener = new TcpListener(IPAddress.Loopback, Port);
+                listener.Start();
+                int generation = Interlocked.Increment(ref _acceptGeneration);
+                _listener = listener;
                 _running = true;
-                _acceptThread = new Thread(AcceptLoop)
+                var thread = new Thread(AcceptLoop)
                 {
                     IsBackground = true,
                     Name = "SALVO_MFD_Companion"
                 };
-                _acceptThread.Start();
+                _acceptThread = thread;
+                thread.Start(new AcceptLoopState { Listener = listener, Generation = generation });
                 SalvoPlugin.Logger?.LogInfo($"[SALVO] MFD Export server started at {Url}");
             }
             catch (Exception ex)
             {
                 _running = false;
-                try { _listener?.Stop(); } catch { }
-                _listener = null;
+                try { listener?.Stop(); } catch { }
+                if (ReferenceEquals(_listener, listener)) _listener = null;
                 SalvoPlugin.Logger?.LogWarning($"[SALVO] MFD Export server failed to bind {Url}: {ex.Message}");
             }
         }
 
-        public void Stop()
+        public void Stop(bool blocking = false)
         {
             _running = false;
+            Interlocked.Increment(ref _acceptGeneration);
             var listener = _listener;
             _listener = null;
             try { listener?.Stop(); } catch { }
             var thread = _acceptThread;
             _acceptThread = null;
-            if (thread != null && thread.IsAlive && thread != Thread.CurrentThread)
+            // Never block the Unity main thread on a normal MFD toggle: closing the listener
+            // wakes AcceptLoop, which exits asynchronously. Only brief-join on shutdown.
+            if (blocking && thread != null && thread.IsAlive && thread != Thread.CurrentThread)
             {
                 try { thread.Join(1000); } catch { }
             }
             while (_mainThreadQueue.TryDequeue(out _)) { }
         }
 
-        public void Dispose() => Stop();
+        public void Dispose() => Stop(true);
 
         public void TickMainThread()
         {
@@ -118,16 +132,23 @@ namespace SALVO
             }
         }
 
-        private void AcceptLoop()
+        private void AcceptLoop(object state)
         {
-            while (_running)
+            var st = state as AcceptLoopState;
+            if (st == null || st.Listener == null) return;
+            TcpListener listener = st.Listener;
+            int generation = st.Generation;
+            while (_running && generation == Volatile.Read(ref _acceptGeneration))
             {
                 TcpClient client = null;
                 try
                 {
-                    var lst = _listener;
-                    if (lst == null) break;
-                    client = lst.AcceptTcpClient();
+                    client = listener.AcceptTcpClient();
+                    if (!_running || generation != Volatile.Read(ref _acceptGeneration))
+                    {
+                        try { client.Close(); } catch { }
+                        break;
+                    }
                     client.ReceiveTimeout = 2000;
                     client.SendTimeout = 2000;
                     ThreadPool.QueueUserWorkItem(_ => HandleClient(client));
@@ -135,7 +156,7 @@ namespace SALVO
                 catch
                 {
                     try { client?.Close(); } catch { }
-                    if (!_running) break;
+                    if (!_running || generation != Volatile.Read(ref _acceptGeneration)) break;
                     Thread.Sleep(50);
                 }
             }
@@ -479,7 +500,7 @@ canvas{width:100%;height:100%;display:block;cursor:crosshair}
 <button id='b_arm' onclick=""cmd('arm','')"">WSO</button>
 </div>
 <div class='rail-h'>
-<span style='font-size:11px;color:#7d9690'>SALVO+ v1.0 2ND-SCREEN / HARDWARE MFD (127.0.0.1:7842)</span>
+<span style='font-size:11px;color:#7d9690'>SALVO+ v1.0.9 2ND-SCREEN / HARDWARE MFD (127.0.0.1:7842)</span>
 </div></div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');

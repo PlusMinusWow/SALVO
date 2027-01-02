@@ -6,7 +6,7 @@ labels: bug
 ---
 
 ## Environment
-- **SALVO+ version:** `v1.0.0`
+- **SALVO+ version:** `v1.0.9`
 - **Nuclear Option version:** `0.35.4`
 - **Mode:** Singleplayer / MP Host / MP Client
 - **Other mods installed (if any):**
@@ -24,4 +24,4 @@ What should have happened instead?
 
 ## Screenshots / Logs (Optional, very helpful)
 - Attach a screenshot or short clip if it's a visual/HUD issue.
-- If relevant, paste the matching error lines from `BepInEx/LogOutput.log` or attach `flight_recorder.csv` from your local `SALVO` user folder.
+- If relevant, paste the matching error lines from `BepInEx/LogOutput.log` or attach `flight_recorder.csv` from `<mod folder>/data/`.

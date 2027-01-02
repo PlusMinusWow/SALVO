@@ -65,6 +65,8 @@ namespace SALVO
         public Action<bool> SetShowResupply;
         public Func<bool> GetShowAaRings;
         public Action<bool> SetShowAaRings;
+        public Func<bool> GetShowOwnSensorRings;
+        public Action<bool> SetShowOwnSensorRings;
         public Func<int> GetReserveAam;
         public Action<int> SetReserveAam;
         public Func<int> GetMfdScale;
@@ -680,7 +682,7 @@ namespace SALVO
             StretchFill(bdRt, 0f, 0f, 0f, 0f);
             var bdImg = _backdrop.GetComponent<Image>();
             bdImg.sprite = WsoProceduralSprites.Solid;
-            bdImg.color = WsoTheme.ScrimBackdrop;
+            bdImg.color = WsoTheme.ScrimBackdrop; // 0.88 dark scrim dims the 3D cockpit/sky on every MFD tab
             bdImg.raycastTarget = true;
             _backdrop.AddComponent<MfdInputAbsorber>();
 
@@ -696,7 +698,7 @@ namespace SALVO
             var winImg = winGo.GetComponent<Image>();
             winImg.sprite = WsoProceduralSprites.Solid;
             winImg.type = Image.Type.Simple;
-            winImg.color = WsoTheme.CarbonGlass;
+            winImg.color = new Color(WsoTheme.CarbonGlass.r, WsoTheme.CarbonGlass.g, WsoTheme.CarbonGlass.b, 0.97f);
             winImg.raycastTarget = true;
             winGo.AddComponent<MfdInputAbsorber>();
             _windowCg = winGo.GetComponent<CanvasGroup>();
@@ -896,68 +898,6 @@ namespace SALVO
             }
             return _overlays != null && _overlays.TryHandleEscape();
         }
-
-#if DEBUG || SALVO_DIAG
-        public void StartTutorialForDiag(int step = 1)
-        {
-            if (_overlays == null) return;
-            _overlays.StartTutorialAtStep(step);
-        }
-#endif
-
-#if DEBUG || SALVO_DIAG
-        public void HideOverlaysForDiag()
-        {
-            _overlays?.HideAll();
-            _topMenuOpen = false;
-            if (_topMenuRoot != null) _topMenuRoot.SetActive(false);
-        }
-
-        public void ShowTileSettingsForDiag(int tileIdx)
-        {
-            _overlays?.ShowTileSettings(tileIdx);
-        }
-
-        public void OpenTopMenuForDiag()
-        {
-            _topMenuOpen = true;
-            if (_topMenuRoot != null)
-            {
-                _topMenuRoot.SetActive(true);
-                _topMenuRoot.transform.SetAsLastSibling();
-                RefreshTopMenu();
-            }
-        }
-
-        public void OpenLearningDetailForDiag()
-        {
-            if (_learnDisplayItems.Count > 0) OnLearningRowClicked(0);
-        }
-
-        public void SelectScopeAndOpenUnitOrderForDiag()
-        {
-            var store = GetStore?.Invoke();
-            if (store == null) return;
-            _allWeapons = CollectWeapons(GetAircraft?.Invoke());
-            Doctrine curDoc = GetDoctrine != null ? GetDoctrine() : Doctrine.AirFirst;
-            string pid = GetSafePresetId(store);
-            for (int i = 0; i < _allWeapons.Count; i++)
-            {
-                var info = _allWeapons[i].Info;
-                if (info == null) continue;
-                var list = store.GetEffectiveWeaponOrder(pid, curDoc, info);
-                for (int s = 0; s < list.Count; s++)
-                {
-                    if (!WsoDoctrineStore.IsCategoryValidForWeapon(info, list[s])) continue;
-                    _doctrineWeaponKey = _allWeapons[i].Key;
-                    _dirty = true;
-                    RefreshAll();
-                    OpenUnitSubOrder(s);
-                    return;
-                }
-            }
-        }
-#endif
 
         public void SetActiveTab(int tab) => SetActiveTab(tab, true);
 
@@ -1256,7 +1196,7 @@ namespace SALVO
             StretchFill(scrimGo.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
             var scrimImg = scrimGo.GetComponent<Image>();
             scrimImg.sprite = WsoProceduralSprites.Solid;
-            scrimImg.color = new Color(0.01f, 0.02f, 0.03f, 0.45f);
+            scrimImg.color = WsoTheme.ScrimBackdrop;
             scrimImg.raycastTarget = true;
             var scrimBtn = scrimGo.GetComponent<Button>();
             scrimBtn.transition = Selectable.Transition.None;

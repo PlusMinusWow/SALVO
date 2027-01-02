@@ -13,7 +13,7 @@ namespace SALVO
     {
         public const string PluginGuid    = "salvo.nuclearoption";
         public const string PluginName    = WsoTheme.BrandName;
-        public const string PluginVersion = "1.0.8";
+        public const string PluginVersion = "1.0.9";
 
         internal static new ManualLogSource Logger;
 
@@ -37,7 +37,6 @@ namespace SALVO
 
         private ConfigEntry<bool>             _enabled;
         private ConfigEntry<bool>             _wsoArmed;
-        private ConfigEntry<bool>             _allowMpClientActive;
         private ConfigEntry<Language>         _language;
         private ConfigEntry<Doctrine>         _doctrine;
         private ConfigEntry<string>           _activePreset;
@@ -54,6 +53,7 @@ namespace SALVO
         private ConfigEntry<bool>             _showResupply;
         private ConfigEntry<float>            _resupplyThreshold;
         private ConfigEntry<bool>             _showMapAaRings;
+        private ConfigEntry<bool>             _showOwnSensorRings;
         private ConfigEntry<bool>             _autoThrottleIr;
         private ConfigEntry<bool>             _mfdExportEnabled;
         private ConfigEntry<FlareProfile>     _flareProfile;
@@ -106,9 +106,6 @@ namespace SALVO
         private WsoPilotStats _pilotStats;
         private WsoNativeUI _nativeUi;
         private WsoMfdCompanionServer _companion;
-#if SALVO_DIAG
-        private readonly WsoDiagnostics _diag = new WsoDiagnostics();
-#endif
 
         private Aircraft _local;
         private bool _armed;
@@ -150,7 +147,6 @@ namespace SALVO
 
             _enabled            = Config.Bind("General", "Enabled", true, "Master switch.");
             _wsoArmed           = Config.Bind("General", "WsoArmed", true, "Remember WSO ARMED / SAFE state across sorties and game restarts (still stays safe on the ground < 4 m AGL and passive in MP client mode).");
-            _allowMpClientActive = Config.Bind("Multiplayer", "AllowClientActiveMode", false, "F1-only option: allow active WSO automation (fire control, flares, jammer, auto-throttle, Laser PD) when joined as a multiplayer client. Disabled by default (passive read-only). Note: JammingPod.FixedUpdate is server-side in base Nuclear Option.");
             _armed              = _wsoArmed.Value;
             _language           = Config.Bind("General", "Language", Language.English, "Overlay language. English is default; Russian available.");
             _doctrine           = Config.Bind("General", "Doctrine", Doctrine.AirFirst, "Active targeting doctrine.");
@@ -166,9 +162,9 @@ namespace SALVO
             _audioVolume        = Config.Bind("Audio",   "AudioVolume", 0.70f, new ConfigDescription("Procedural avionics audio volume (0..1).", new AcceptableValueRange<float>(0f, 1f)));
             _audioSoundPack     = Config.Bind("Audio",   "SoundPack", AudioSoundPack.Tactical, "Procedural avionics sound pack (Tactical / AceCombat / Analog).");
             _logDecisions       = Config.Bind("Debug",   "LogDecisions", false, "Log fire decisions to BepInEx log (off by default: verbose).");
-            _recordTelemetry    = Config.Bind("Telemetry", "RecordCombatTelemetry", true, "Record native global missile/bomb outcomes to Documents/SALVO/combat_telemetry.csv (100% vanilla only).");
+            _recordTelemetry    = Config.Bind("Telemetry", "RecordCombatTelemetry", true, "Record native global missile/bomb outcomes to <mod folder>/data/combat_telemetry.csv (100% vanilla only).");
             _forceAllowTelemetry = Config.Bind("Telemetry", "ForceAllowTelemetry", false, "Override mod/mission vanilla checks and force combat telemetry recording (tagged FORCED in CSV).");
-            _flightRecorderCfg = Config.Bind("Telemetry", "FlightRecorder", true, "Black-box flight recorder: 4 Hz aircraft/decision timeline to Documents/SALVO/flight_recorder.csv for reconstruction.");
+            _flightRecorderCfg = Config.Bind("Telemetry", "FlightRecorder", true, "Black-box flight recorder: 4 Hz aircraft/decision timeline to <mod folder>/data/flight_recorder.csv for reconstruction.");
             _adaptiveLearning   = Config.Bind("Tactics",   "AdaptiveSelfLearning", true, "Adapt salvo sizes & launch angles live from combat outcomes and save personal profile.");
 
             _reserveAam         = Config.Bind("Tactics", "ReserveAam", 0, new ConfigDescription("Pure air-to-air missiles kept in reserve for incoming missiles.", new AcceptableValueRange<int>(0, 12)));
@@ -186,6 +182,7 @@ namespace SALVO
             _resupplyThreshold  = Config.Bind("Resupply", "ResupplyAmmoThreshold", 0.50f, new ConfigDescription("Ammo ratio threshold for resupply.", new AcceptableValueRange<float>(0.1f, 0.9f)));
 
             _showMapAaRings     = Config.Bind("Map", "ShowEnemyAARings", true, "Show enemy SAM/AA weapon range rings on minimap and 2D map.");
+            _showOwnSensorRings = Config.Bind("Map", "ShowOwnSensorRings", true, "Show subtle own-aircraft small/large target detection radius rings on minimap and 2D map.");
 
             _flareProfile       = Config.Bind("Defense", "FlareProfile", FlareProfile.Balanced, "IR flare cadence profile (Conservative / Balanced / Aggressive).");
             _laserPriority      = Config.Bind("Defense", "LaserPriority", LaserPriorityMode.SelfFirst, "Laser PD target priority (SelfFirst / AlliesFirst / Balanced).");
@@ -204,7 +201,7 @@ namespace SALVO
             _showKillFeed       = Config.Bind("Visual",  "ShowKillFeed", true, "Show compact kill-feed right of minimap.");
             _hideVanillaKillFeed = Config.Bind("Visual", "HideVanillaKillFeed", false, "Hide Nuclear Option's built-in kill-feed lines (keeps chat & objectives intact).");
             _mfdScale           = Config.Bind("Visual",  "MfdScale", 100, new ConfigDescription("MFD interface scale percent (80-120).", new AcceptableValueRange<int>(80, 120)));
-            _tutorialCompleted  = Config.Bind("General", "TutorialCompleted", false, "True once the quick 5-step onboarding tour has been completed or skipped.");
+            _tutorialCompleted  = Config.Bind("General", "TutorialCompleted", false, "True once the quick 6-step onboarding tour has been completed or skipped.");
             WsoTheme.CurrentAccent = _accentPreset.Value;
             WsoTheme.PlainLabels = _plainLabels.Value;
             WsoTheme.HudAtTop = _hudAtTop.Value;
@@ -305,6 +302,8 @@ namespace SALVO
                     GetResupply = () => _resupply,
                     GetShowAaRings = () => _showMapAaRings.Value,
                     SetShowAaRings = v => _showMapAaRings.Value = v,
+                    GetShowOwnSensorRings = () => _showOwnSensorRings.Value,
+                    SetShowOwnSensorRings = v => _showOwnSensorRings.Value = v,
                     GetReserveAam = () => _reserveAam.Value,
                     SetReserveAam = v => _reserveAam.Value = v,
                     GetMfdScale = () => _mfdScale.Value,
@@ -400,8 +399,7 @@ namespace SALVO
             }
         }
 
-        private bool IsMpPassive(Aircraft ac) =>
-            ac != null && ac.IsClientOnly && (_allowMpClientActive == null || !_allowMpClientActive.Value);
+        private bool IsMpPassive(Aircraft ac) => ac != null && ac.IsClientOnly;
 
         private void FixedUpdate()
         {
@@ -506,7 +504,7 @@ namespace SALVO
             rawAc = (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null) ? ac : null;
             Aircraft prevLocal = _local;
             _local = (rawAc != null && !rawAc.disabled) ? rawAc : null;
-            if (rawAc != null && rawAc.disabled && !IsMpPassive(rawAc) && !_editorOpen && Time.time >= _nextCrippledGunCheck)
+            if (_armed && rawAc != null && rawAc.disabled && !IsMpPassive(rawAc) && !_editorOpen && Time.time >= _nextCrippledGunCheck)
             {
                 _nextCrippledGunCheck = Time.time + 0.25f;
                 _fireControl?.UpdateCrippledGunAssist(rawAc, _language.Value == Language.Russian);
@@ -687,7 +685,7 @@ namespace SALVO
                     float ewChargeKJ = _energyEw != null ? _energyEw.ChargeKJ : 0f;
                     bool ewNotched = _defense != null && _defense.Notch.Active && _defense.Notch.IsNotched;
                     bool reserveForLaser = _energyEw != null && _energyEw.HasLaser && (_energyEw.LaserActive || _energyEw.LaserCriticalBusy) && !ewNotched;
-                    _defense?.Update(_local, _armed && !isMpClient && _autoFlares.Value, _armed && !isMpClient && _autoJammer.Value, _showNotchArrow.Value, ewCharge01, ewChargeKJ, reserveForLaser, (!isMpClientRaw && _adaptiveLearning.Value) ? _learner : null, _flareProfile.Value, _ecmWindowProfile.Value, _armed && _autoThrottleIr.Value, _allowMpClientActive != null && _allowMpClientActive.Value);
+                    _defense?.Update(_local, _armed && !isMpClient && _autoFlares.Value, _armed && !isMpClient && _autoJammer.Value, _showNotchArrow.Value, ewCharge01, ewChargeKJ, reserveForLaser, (!isMpClientRaw && _adaptiveLearning.Value) ? _learner : null, _flareProfile.Value, _ecmWindowProfile.Value, _armed && _autoThrottleIr.Value);
                     _flightRecorder?.Sample(isMpClientRaw ? null : _local, _fireControl, _defense, _energyEw, _armed);
                     // Laser.FixedUpdate and JammingPod.FixedUpdate are server-authoritative in Nuclear Option:
                     // keep them off on MP clients so we never drain capacitor without dealing damage.
@@ -746,9 +744,6 @@ namespace SALVO
             // Update 100% Native Unity uGUI HUD, Notch Arrow, Radial Wheel & MFD Console
             try
             {
-#if SALVO_DIAG
-                _diag.Tick(_nativeUi, OpenEditor, CloseEditor);
-#endif
                 if (_hideHud.Value) WsoUiEvents.Clear();
                 _mapOverlay?.SetVisualHidden(_hideHud.Value);
                 _nativeUi?.UpdateVisuals(
@@ -856,7 +851,8 @@ namespace SALVO
             if (_mapOverlay == null) return;
             bool hidden = _hideHud.Value;
             _mapOverlay.SetVisualHidden(hidden);
-            _mapOverlay.Update(_local, !hidden && _showMapAaRings.Value, _aaRingsMode.Value, _resupply, !hidden && _showResupply.Value, _language.Value == Language.Russian);
+            _mapOverlay.Update(_local, !hidden && _showMapAaRings.Value, _aaRingsMode.Value, _resupply, !hidden && _showResupply.Value,
+                _language.Value == Language.Russian, !hidden && _showOwnSensorRings.Value);
         }
 
         // Priority zone shown on the map plane (radius ring), fed from the fire-control state.
@@ -865,11 +861,10 @@ namespace SALVO
             if (_mapOverlay == null || _fireControl == null) return;
             if (_fireControl.HasPriorityZone)
             {
-                var gp = _fireControl.PriorityZonePos;
-                var local = new Vector3(gp.x, gp.y, gp.z) + Datum.originPosition;
-                _mapOverlay.SetPriorityZoneDisplay(true, local, _fireControl.PriorityZoneRadius);
+                GlobalPosition gp = _fireControl.PriorityZonePos;
+                _mapOverlay.SetPriorityZoneDisplay(true, gp, _fireControl.PriorityZoneRadius);
             }
-            else _mapOverlay.SetPriorityZoneDisplay(false, Vector3.zero, 0f);
+            else _mapOverlay.SetPriorityZoneDisplay(false, default(GlobalPosition), 0f);
         }
 
         private void PushZoneCallout()

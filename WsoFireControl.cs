@@ -78,6 +78,29 @@ namespace SALVO
         private readonly HashSet<PersistentID> _losChecked = new HashSet<PersistentID>();
         private readonly Dictionary<PersistentID, ReasonStamp> _lastReasonByTarget = new Dictionary<PersistentID, ReasonStamp>(32);
         private readonly Dictionary<PersistentID, EngagementTagCache> _engagementTagCache = new Dictionary<PersistentID, EngagementTagCache>(32);
+
+        // Per-target fire-hold record for the nose-focus 8-slot marker: cleared each Think(),
+        // struct-valued so there are zero per-frame dictionary-value allocations.
+        private struct TargetFireHold
+        {
+            public TargetHoldReason Reason;
+            public int Priority;
+            public string WeaponCode;
+            public bool ArmorBlocked;
+        }
+        private readonly Dictionary<PersistentID, TargetFireHold> _fireHoldByTarget = new Dictionary<PersistentID, TargetFireHold>(64);
+
+        private static void RecordFireHold(ref TargetFireHold h, TargetHoldReason reason, int priority, WeaponInfo info)
+        {
+            if (info != null && priority >= h.Priority)
+                h.WeaponCode = GetCompactWeaponCode(info);
+            if (priority > h.Priority)
+            {
+                h.Priority = priority;
+                h.Reason = reason;
+            }
+        }
+
         private readonly HashSet<byte> _firedStationsBuffer = new HashSet<byte>();
         private readonly Dictionary<PersistentID, int> _firedTargetThisTick = new Dictionary<PersistentID, int>(8);
         private readonly List<PersistentID> _pruneBuffer = new List<PersistentID>(32);
@@ -107,7 +130,7 @@ namespace SALVO
         private readonly HashSet<PersistentID> _emptyEnemies = new HashSet<PersistentID>(64);
         private readonly List<ShotPlan> _shotQueue = new List<ShotPlan>(64);
         private readonly Dictionary<PersistentID, CruiseCorridorEval> _cruiseCorridorCache = new Dictionary<PersistentID, CruiseCorridorEval>(32);
-        private readonly Dictionary<PersistentID, TrajClearanceCache> _trajClearanceCache = new Dictionary<PersistentID, TrajClearanceCache>(64);
+        private readonly Dictionary<(PersistentID, int), TrajClearanceCache> _trajClearanceCache = new Dictionary<(PersistentID, int), TrajClearanceCache>(64);
 
         private struct TrajClearanceCache
         {
@@ -154,6 +177,7 @@ namespace SALVO
             public Missile PrefabMissile;
             public float PrefabMass;
             public float PrefabFinArea;
+            public float PrefabTopSpeed;
             public bool PrefabHasActiveOrIrSeeker;
             public bool PrefabHasGuidanceSeeker;
         }
@@ -283,7 +307,8 @@ namespace SALVO
             NoAmmo,
             Salvo,
             Laser,
-            Armor
+            Armor,
+            Speed
         }
 
         public struct NoseFocusView
@@ -298,6 +323,45 @@ namespace SALVO
 
         public IReadOnlyList<EngagedTargetView> ActiveEngagements => _activeEngagements;
         public IReadOnlyList<Unit> SpottedEnemies => _spottedEnemies;
+
+        // Stable convoy identity for HUD frame dedup (one frame per convoy, never on JAM marks).
+        public bool TryGetConvoyId(PersistentID id, out int convoyId)
+        {
+            convoyId = -1;
+            if (!_convoyOf.TryGetValue(id, out int cid) || cid < 0 || cid >= _convoyClusters.Count) return false;
+            if (_convoyClusters[cid].Members == null || _convoyClusters[cid].Members.Count < 2) return false;
+            convoyId = cid;
+            return true;
+        }
+
+        private bool IsCandidateLiveTracked(PersistentID id)
+        {
+            for (int i = 0; i < _candidates.Count; i++)
+            {
+                Unit cu = _candidates[i].Unit;
+                if (cu != null && cu.persistentID == id)
+                    return _candidates[i].LiveTracked;
+            }
+            return false;
+        }
+
+        // Zero-GC live member copy for whole-convoy HUD framing: only currently observed members,
+        // never stale track coordinates.
+        public int CopyConvoyMembers(PersistentID id, List<Unit> dest)
+        {
+            dest.Clear();
+            if (!_convoyOf.TryGetValue(id, out int cid) || cid < 0 || cid >= _convoyClusters.Count) return 0;
+            var members = _convoyClusters[cid].Members;
+            if (members == null || members.Count < 2) return 0;
+            for (int i = 0; i < members.Count; i++)
+            {
+                if (UnitRegistry.TryGetUnit(members[i], out Unit u) && u != null && !u.disabled &&
+                    IsCandidateLiveTracked(members[i]))
+                    dest.Add(u);
+            }
+            return dest.Count;
+        }
+
         public void ClearSpottedEnemies()
         {
             _spottedEnemies.Clear();
@@ -352,17 +416,7 @@ namespace SALVO
 
         private void UpdateNoseFocus(
             Aircraft ac,
-            WsoDoctrineStore store,
-            string presetId,
-            Doctrine doctrine,
             int totalReadyAmmo,
-            int rejRange,
-            int rejAngle,
-            int rejLos,
-            int rejAllow,
-            int rejArmor,
-            int rejLaser,
-            int rejSalvo,
             Unit activeShotTarget = null,
             string activeShotWpn = null,
             bool activeShotReady = false)
@@ -416,40 +470,17 @@ namespace SALVO
                 {
                     reason = _heldGunTarget == u ? TargetHoldReason.None : TargetHoldReason.NoAmmo;
                 }
+                else if (_fireHoldByTarget.TryGetValue(u.persistentID, out var hold))
+                {
+                    // Truthful per-target hold reason & weapon code recorded during this Think():
+                    // never a frame-wide counter, never a bomb code on an air target, and LASER
+                    // only for a laser-guided store that passed CanWeaponTargetUnit for THIS unit.
+                    reason = hold.Reason;
+                    if (string.IsNullOrEmpty(wpnCode)) wpnCode = hold.WeaponCode ?? "";
+                }
                 else
                 {
-                    // Check best weapon station for this specific nose-aimed target so the player sees why WSO is holding.
-                    float bestMaxM = 0f;
-                    bool anyAllowed = false;
-                    string fallbackWpn = wpnCode;
-                    var stations = ac.weaponStations;
-                    if (stations != null)
-                    {
-                        for (int s = 0; s < stations.Count; s++)
-                        {
-                            var ws = stations[s];
-                            if (ws == null || ws.WeaponInfo == null || ws.Ammo <= 0 || ws.WeaponInfo.gun || ws.WeaponInfo.cargo || ws.WeaponInfo.jammer) continue;
-                            var wi = ws.WeaponInfo;
-                            if (!store.IsWeaponAllowed(presetId, wi)) continue;
-                            anyAllowed = true;
-                            store.GetWeaponRangeKm(presetId, wi, out _, out float maxKm, out _, out _, out _);
-                            float maxM = maxKm * 1000f;
-                            if (maxM > bestMaxM)
-                            {
-                                bestMaxM = maxM;
-                                if (string.IsNullOrEmpty(fallbackWpn)) fallbackWpn = GetCompactWeaponCode(wi);
-                            }
-                        }
-                    }
-                    wpnCode = fallbackWpn;
-                    if (!anyAllowed) reason = TargetHoldReason.Doctrine;
-                    else if (bestMaxM > 0f && bestDist > bestMaxM) reason = TargetHoldReason.Range;
-                    else if (rejLos > 0) reason = TargetHoldReason.Terrain;
-                    else if (rejAngle > 0 && bestAng > 8f) reason = TargetHoldReason.Angle;
-                    else if (rejLaser > 0) reason = TargetHoldReason.Laser;
-                    else if (rejSalvo > 0) reason = TargetHoldReason.Salvo;
-                    else if (rejArmor > 0) reason = TargetHoldReason.Armor;
-                    else if (rejRange > 0) reason = TargetHoldReason.Range;
+                    reason = TargetHoldReason.Doctrine;
                 }
             }
 
@@ -466,10 +497,11 @@ namespace SALVO
 
         // One plain-language line for the HUD: the dominant gate that is holding fire right now
         // (the same counters the idle log prints). Null when nothing is holding.
-        internal static string DominantWaitReason(bool ru, int rejRange, int rejAngle, int rejSalvo, int rejLaser, int rejIr, int rejArmor, int rejAmmo, int rejAllow, int rejVal, int rejOpp)
+        internal static string DominantWaitReason(bool ru, int rejRange, int rejAngle, int rejSpeed, int rejSalvo, int rejLaser, int rejIr, int rejArmor, int rejAmmo, int rejAllow, int rejVal, int rejOpp)
         {
             if (rejRange > 0) return ru ? "ЖДУ · ДАЛЬНОСТЬ" : "WAIT · RANGE";
             if (rejAngle > 0) return ru ? "ЖДУ · УГОЛ" : "WAIT · ANGLE";
+            if (rejSpeed > 0) return ru ? "ЖДУ · СКОРОСТЬ" : "WAIT · SPEED";
             if (rejSalvo > 0) return ru ? "ЖДУ · ЗАЛП" : "WAIT · SALVO";
             if (rejIr > 0) return ru ? "ЖДУ · ИК-ЗАЛП" : "WAIT · IR";
             if (rejLaser > 0) return ru ? "ЖДУ · ЛАЗЕР" : "WAIT · LASER";
@@ -491,6 +523,32 @@ namespace SALVO
             if (_announcedHeavy.Count > 64) _announcedHeavy.Clear();
             _announcedHeavy[id] = now + 10f;
             return true;
+        }
+
+        // Last-resort guard for a long-flight cruise/nuclear missile whose targetID was cleared:
+        // only treat it as a live threat if its velocity genuinely closes on a friendly base/HQ unit.
+        private static bool IsLongFlightHeadingToFriendly(Missile mi, FactionHQ hq)
+        {
+            if (mi == null || hq == null || mi.rb == null) return false;
+            Vector3 mVel = mi.rb.linearVelocity;
+            float mSpd = mVel.magnitude;
+            if (mSpd < 40f) return false;
+            Vector3 mDir = mVel / mSpd;
+            Vector3 mPos = mi.transform.position;
+            var all = UnitRegistry.allUnits;
+            if (all == null) return false;
+            for (int i = 0; i < all.Count; i++)
+            {
+                Unit u = all[i];
+                if (u == null || u.disabled || u.NetworkHQ != hq) continue;
+                if (!(u is Building || u is Ship)) continue;
+                if (u.definition != null && u.definition.value < 10f) continue;
+                Vector3 toU = u.transform.position - mPos;
+                float d = toU.magnitude;
+                if (d < 200f || d > 25000f) continue;
+                if (Vector3.Dot(mDir, toU / d) > 0.90f) return true;
+            }
+            return false;
         }
 
         // Loud degradation report after a game patch: features depending on a missing private
@@ -532,6 +590,7 @@ namespace SALVO
             SelfLearnApplyMode learnApply = SelfLearnApplyMode.All)
         {
             _learnApplyMode = learnApply;
+            _fireHoldByTarget.Clear();
             if (ac == null || ac.disabled || ac.weaponStations == null)
             {
                 PlannedIntent = default;
@@ -555,7 +614,7 @@ namespace SALVO
             FlightCueNearCursor = false;
             PlannedIntent = default;
             ActiveIntentIcon = WsoIntentIcon.Standby;
-            int bestCueKind = 0; // 0=none, 1=close, 2=climb, 3=beaming, 4=angle, 5=denseAA, 6=cruiseRidge, 7=cruiseAlt, 8=ccip
+            int bestCueKind = 0; // 0=none, 1=close, 2=climb, 3=beaming, 4=angle, 5=denseAA, 6=cruiseRidge, 7=cruiseAlt, 8=ccip, 9=terrain, 10=speed/alt
             int bestCueLevel = 0;
             float bestCueRank = float.MinValue;
             Unit armorRejectTarget = null;
@@ -693,7 +752,7 @@ namespace SALVO
             _shotQueue.Clear();
             _corridorEvalsThisTick = 0;
             _trajEvalsThisTick = 0;
-            int rejRange = 0, rejAngle = 0, rejLos = 0, rejStale = 0;
+            int rejRange = 0, rejAngle = 0, rejSpeed = 0, rejLos = 0, rejStale = 0;
             int rejAmmo = 0, rejSafe = 0, rejCd = 0, rejAllow = 0, rejLaser = 0, rejSalvo = 0, rejVal = 0, rejOpp = 0, rejArmor = 0;
             int rejLaserNo = 0, rejLaserRng = 0, rejLaserPend = 0, rejLaserCh = 0, rejIr = 0;
             bool nukeBlockedByAlly = false;
@@ -753,23 +812,57 @@ namespace SALVO
                     Unit mt = null;
                     if (!mi.targetID.NotValid) UnitRegistry.TryGetUnit(mi.targetID, out mt);
                     if (mt == null && MissileTargetField != null) mt = MissileTargetField.GetValue(mi) as Unit;
+                    WeaponInfo mwi = null;
+                    try { mwi = mi.GetWeaponInfo(); } catch { }
+                    // Long-flight = cruise/strategic/nuclear weapon: it can erase a base, not just a plane.
+                    bool isLongFlight = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon);
+                    // Terrain-following cruise/strategic/nuclear missiles dip momentarily; never reject
+                    // them for losing ground while they are still a real base threat.
+                    if (!isLongFlight && mi.LosingGround()) continue;
+                    // Lost lock / spent / flare-decoyed: never waste an AAM on a missile aimed at
+                    // nobody, unless a long-flight weapon is genuinely closing on a friendly base/HQ.
+                    if (mt == null || mt.disabled)
+                    {
+                        if (!isLongFlight || !IsLongFlightHeadingToFriendly(mi, hq)) continue;
+                    }
                     // Exact lock fact only: a missile is a self-threat only while its REAL current
                     // target is us. A missile that now targets nobody (spent / lost lock) or someone
                     // else is never assumed to be flying at us.
                     bool targetsMe = (mt == ac);
                     bool targetsAlly = (mt != null && !targetsMe && mt.NetworkHQ == hq);
-                    WeaponInfo mwi = null;
-                    try { mwi = mi.GetWeaponInfo(); } catch { }
-                    // Long-flight = cruise/strategic/nuclear weapon: it can erase a base, not just a plane.
-                    bool isLongFlight = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon || mwi.targetRequirements.maxRange >= 18000f);
-                    // Terrain-following cruise/strategic/nuclear missiles dip momentarily; never reject
-                    // them for losing ground while they are still a real base threat.
-                    if (!isLongFlight && mi.LosingGround()) continue;
+                    Vector3 mVel = mi.rb != null ? mi.rb.linearVelocity : Vector3.zero;
+                    float mSpd = mVel.magnitude;
+                    // Verify the missile is genuinely threatening its resolved target (both self and
+                    // ally): compare its heading against the predicted lead intercept point so a
+                    // real proportional-navigation lead shot is never falsely rejected, while a
+                    // notched / flare-decoyed missile veering off-course is cleanly skipped.
+                    if (mt != null && !mt.disabled && mSpd > 30f)
+                    {
+                        Vector3 toMt = mt.transform.position - mi.transform.position;
+                        float distToMt = toMt.magnitude;
+                        if (distToMt > 150f)
+                        {
+                            Vector3 mDir = mVel / mSpd;
+                            Vector3 mtVel = mt.rb != null ? mt.rb.linearVelocity : Vector3.zero;
+                            float leadT = Mathf.Clamp(distToMt / mSpd, 0f, 12f);
+                            Vector3 toLead = (mt.transform.position + mtVel * leadT) - mi.transform.position;
+                            float distToLead = toLead.magnitude;
+                            float cosNow = Vector3.Dot(mDir, toMt / distToMt);
+                            float cosLead = distToLead > 50f ? Vector3.Dot(mDir, toLead / distToLead) : cosNow;
+                            if (!isLongFlight && Mathf.Max(cosNow, cosLead) < 0.45f) continue;
+                            float missLead = distToLead > 50f
+                                ? (toLead - mDir * Vector3.Dot(toLead, mDir)).magnitude
+                                : 0f;
+                            float missNow = (toMt - mDir * Vector3.Dot(toMt, mDir)).magnitude;
+                            float bestMiss = Mathf.Min(missNow, missLead);
+                            if (!isLongFlight && distToMt < 4000f && bestMiss > Mathf.Max(260f, mt.maxRadius * 4f + 140f)) continue;
+                        }
+                    }
                     miAtMe = targetsMe;
                     miHeavy = isLongFlight;
                     // Announce a heavy weapon aimed at our side (base/ally) with a bearing to fly -
                     // even in SelfOnly mode, and especially when we cannot intercept it.
-                    if (targetsAlly && isLongFlight && ShouldAnnounceHeavy(mi.persistentID))
+                    if ((targetsAlly || (isLongFlight && (mt == null || mt.disabled))) && isLongFlight && ShouldAnnounceHeavy(mi.persistentID))
                     {
                         float compass = (Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg + 360f) % 360f;
                         float rel = Mathf.DeltaAngle(ac.transform.eulerAngles.y, compass);
@@ -810,8 +903,6 @@ namespace SALVO
                         if (totalAamNow <= reserveForThis) continue;
                         if (!targetsAlly && !isLongFlight) continue;
                         if (dist > allyCap) continue;
-                        Vector3 mVel = mi.rb != null ? mi.rb.linearVelocity : Vector3.zero;
-                        float mSpd = mVel.magnitude;
                         if (mSpd > 1400f && !isLongFlight) continue;
                         // Allow tail-chase on subsonic cruise/heavy missiles flying toward our base (Mach 3-4 AAMs catch them).
                         bool tailChaseCruise = isLongFlight && mSpd < 450f && dist <= allyCap * 0.85f;
@@ -876,6 +967,7 @@ namespace SALVO
                     }
                 }
 
+                TargetFireHold hold = new TargetFireHold { Priority = -1 };
                 for (int si = 0; si < ac.weaponStations.Count; si++)
                 {
                     var ws = ac.weaponStations[si];
@@ -889,7 +981,12 @@ namespace SALVO
                     float nearScaleM = ComputeNearScaleMeters(info, info.glideBomb, isBombLike, physRangeM, acSpeed, fallT, 0f);
                     float prox01 = ComputeProximity01(dist, nearScaleM);
                     float proxMult = ComputeProximityMult(aimCos, dist, nearScaleM, t is Missile);
-                    if (!store.IsWeaponAllowed(activePresetId, info)) { rejAllow++; continue; }
+                    if (!store.IsWeaponAllowed(activePresetId, info))
+                    {
+                        rejAllow++;
+                        RecordFireHold(ref hold, TargetHoldReason.Doctrine, 2, null);
+                        continue;
+                    }
                     if (ws.SafetyIsOn(ac)) { rejSafe++; continue; }
                     if (info.nuclear && !IsNuclearDropSafe(ac, hq, info, t.transform.position, acAlt, out bool allyNear))
                     {
@@ -899,12 +996,15 @@ namespace SALVO
                     }
                     // Weapon/target domain first: an AAM pointed at a tank is a domain mismatch,
                     // not an armor problem (the armor cue must not name an MBT for it).
+                    // Incompatible stations NEVER contribute a weapon code or a LASER reason.
                     if (!CanWeaponTargetUnit(info, meta, t)) { rejAllow++; continue; }
                     // Unkillable armor: AGR-18 (5.1) cannot destroy a Type-12 MBT (6.0) — do not
                     // waste rockets or plan cues on targets this weapon cannot penetrate.
                     if (!CanPenetrateArmor(info, t))
                     {
                         rejArmor++;
+                        hold.ArmorBlocked = true;
+                        RecordFireHold(ref hold, TargetHoldReason.Armor, 4, info);
                         float arRank = cueForwardMult * 1000f / (1000f + dist);
                         if (arRank > armorRejectRank)
                         {
@@ -928,23 +1028,29 @@ namespace SALVO
                     ws.AccountAmmo();
                     if (ws.Ammo <= 0) { rejAmmo++; continue; }
                     if (WeaponIndexGet != null && (ws.Weapons == null || WeaponIndexGet(ws) >= ws.Weapons.Count)) { rejAmmo++; continue; }
-                    if (_stationCooldown.TryGetValue(ws.Number, out float cd) && Time.time < cd) { rejCd++; continue; }
-                    if (!ws.Ready()) { rejCd++; continue; }
+                    if (_stationCooldown.TryGetValue(ws.Number, out float cd) && Time.time < cd)
+                    { rejCd++; RecordFireHold(ref hold, TargetHoldReason.Reload, 8, info); continue; }
+                    if (!ws.Ready())
+                    { rejCd++; RecordFireHold(ref hold, TargetHoldReason.Reload, 8, info); continue; }
 
-                    if (meta.IsAam && !(t is Missile) && reserveAam > 0 && totalPureAam <= reserveAam) { rejAllow++; continue; }
+                    if (meta.IsAam && !(t is Missile) && reserveAam > 0 && totalPureAam <= reserveAam)
+                    { rejAllow++; RecordFireHold(ref hold, TargetHoldReason.Doctrine, 2, info); continue; }
 
                     bool needsLaser = info.laserGuided;
+                    // LASER is recorded ONLY for an eligible laser-guided store that passed
+                    // CanWeaponTargetUnit for THIS target.
                     if (needsLaser)
                     {
-                        if (!hasLaser) { rejLaser++; rejLaserNo++; continue; }
-                        if (laserRangeM > 0f && dist > laserRangeM) { rejLaser++; rejLaserRng++; continue; }
+                        if (!hasLaser) { rejLaser++; rejLaserNo++; RecordFireHold(ref hold, TargetHoldReason.Laser, 4, info); continue; }
+                        if (laserRangeM > 0f && dist > laserRangeM) { rejLaser++; rejLaserRng++; RecordFireHold(ref hold, TargetHoldReason.Laser, 4, info); continue; }
                         if (_laserPendingFailUntil.TryGetValue(t.persistentID, out float laseFailUntil) && laseFailUntil > Time.time)
-                        { rejLaser++; rejLaserPend++; continue; }
+                        { rejLaser++; rejLaserPend++; RecordFireHold(ref hold, TargetHoldReason.Laser, 4, info); continue; }
                         bool alreadyLased = _laserLocks.ContainsKey(t.persistentID) || laser.IsLased(t);
                         if (!alreadyLased && laserChannelsNow >= maxLaserTargets)
                         {
                             rejLaser++;
                             rejLaserCh++;
+                            RecordFireHold(ref hold, TargetHoldReason.Laser, 4, info);
                             continue;
                         }
                     }
@@ -965,13 +1071,13 @@ namespace SALVO
                     {
                         float needed = 999f;
                         try { needed = info.CalcAttacksNeeded(t); } catch { }
-                        // Bombs on hardened buildings (bunkers, shelters): the cap follows the bombs
-                        // actually carried, not a fixed 6, so a bunker isn't handed to the gun.
+                        // Bombs on hardened buildings (bunkers, shelters): judge by this station's
+                        // own carried bombs so a 2-bomb rack doesn't borrow another bay's ammo.
                         float needCap = isMassBay ? 14f : 6f;
                         if (info != null && (info.bomb || info.glideBomb || IsFlaglessDispenser(info)))
-                            needCap = Mathf.Max(needCap, Mathf.Min(24f, (float)totalMassBombAmmo));
+                            needCap = Mathf.Max(needCap, Mathf.Min(32f, (float)ws.Ammo));
                         if (float.IsNaN(needed) || float.IsInfinity(needed) || needed > needCap)
-                        { rejOpp++; continue; }
+                        { rejOpp++; RecordFireHold(ref hold, TargetHoldReason.Armor, 4, info); continue; }
                     }
 
                     // Respect Nuclear Option's official minValue so scarce expensive missiles never waste ammo on val=0/1 trucks.
@@ -1001,7 +1107,7 @@ namespace SALVO
                     float opp = t.definition != null ? t.definition.GetOpportunity(info.effectiveness) : 0f;
                     if (t is Missile)
                         opp = Mathf.Max(opp, Mathf.Max(info.effectiveness.antiMissile, info.effectiveness.antiAir * 0.70f));
-                    if (opp <= 0.02f) { rejOpp++; continue; }
+                    if (opp <= 0.02f) { rejOpp++; RecordFireHold(ref hold, TargetHoldReason.Armor, 4, info); continue; }
 
                     bool urgentCounterFire = underAttack && (cand.Category == TargetCategory.SamRadarAA || cand.Category == TargetCategory.Ship);
                     // Weapon-aware proximity + forward gaze cone + priority zone drive the cue rank.
@@ -1016,11 +1122,19 @@ namespace SALVO
 
                     int effectiveLayers = Mathf.Max(tgtOverlaps, pathLayers);
                     int maxSalvo = ComputeMaxSalvo(t, cand.Category, info, meta, aaSalvoBonus, tgtOverlaps, pathLayers, isMassBay, learner, store, activePresetId);
+                    // Anti-spam AAM cap: never dump multiple interceptors at one ordinary incoming
+                    // missile (heavy cruise/nuclear threats get at most two).
+                    if (t is Missile)
+                    {
+                        int miCap = miHeavy ? 2 : 1;
+                        maxSalvo = Mathf.Min(maxSalvo, miCap);
+                        if (totalInbound >= miCap) { rejSalvo++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
+                    }
 
                     // Laser lock already fired its planned salvo at this target: never exceed it while the lock lives.
                     if (needsLaser && _laserLocks.TryGetValue(t.persistentID, out var existingLaser) &&
                         existingLaser.HasFired && existingLaser.FiredCount >= maxSalvo)
-                    { rejSalvo++; continue; }
+                    { rejSalvo++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
 
                     // Heat-seeking missiles vs aircraft: NEVER ripple-fire. The first IR missile
                     // makes the target pop flares, so an instant second missile flies into the
@@ -1034,7 +1148,8 @@ namespace SALVO
                         bool irCustom = store != null && store.HasCustomSalvo(activePresetId, meta.Key);
                         irBudget = irCustom ? Mathf.Max(1, maxSalvo) : ComputeIrStaggerPlanned(maxSalvo);
                         maxSalvo = 1; // one missile in flight at a time
-                        if (GetIrSalvoFired(t.persistentID) >= irBudget) { rejIr++; continue; }
+                        if (GetIrSalvoFired(t.persistentID) >= irBudget)
+                        { rejIr++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
                     }
 
                     // Cluster munitions: ONE convoy = ONE target. Only the convoy lead gets a plan,
@@ -1044,19 +1159,20 @@ namespace SALVO
                         var convoy = _convoyClusters[clusterId];
                         if (convoy.Count >= 2)
                         {
-                            if (convoy.Lead != t) { rejSalvo++; continue; }
+                            if (convoy.Lead != t) { rejSalvo++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
                             // Check ALL convoy member IDs against cooldown so a lead switch never re-salvos.
-                            if (IsConvoyOnCooldown(convoy)) { rejSalvo++; continue; }
+                            if (IsConvoyOnCooldown(convoy)) { rejSalvo++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
                             if (store == null || !store.HasCustomSalvo(activePresetId, meta.Key))
                             {
                                 int convoySalvo = ComputeConvoySalvo(convoy, learner, info, aaSalvoBonus);
-                                if (convoySalvo <= 0) { rejSalvo++; continue; }
+                                if (convoySalvo <= 0) { rejSalvo++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
                                 maxSalvo = Mathf.Min(maxSalvo, convoySalvo);
                             }
                         }
                     }
 
-                    if (maxSalvo <= 0 || alreadyInbound >= maxSalvo) { rejSalvo++; continue; }
+                    if (maxSalvo <= 0 || alreadyInbound >= maxSalvo)
+                    { rejSalvo++; RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info); continue; }
 
                     // SALVO COMMITMENT GATE (No Suicide Trickling into Overlapping AA Umbrellas!):
                     // Never trickle 1-2 doomed missiles into a dense multi-layer AA umbrella (e.g. 3-5 overlapping SAMs/CIWS).
@@ -1095,6 +1211,7 @@ namespace SALVO
                                 prevCueReason = planReason;
                             }
                             rejSalvo++;
+                            RecordFireHold(ref hold, TargetHoldReason.Salvo, 7, info);
                             continue;
                         }
                     }
@@ -1105,7 +1222,8 @@ namespace SALVO
                     float learnedRangeScale = (learner != null && LearnRangeEnabled)
                         ? learner.GetRangeScale(meta.Key, cand.Category, effectiveLayers, WsoAdaptiveLearner.RangeScaleFloor(meta.IsIrAam, info.targetRequirements.maxRange))
                         : 1.0f;
-                    if (!InOptimalKillZone(ac, store, activePresetId, info, meta, t, toTarget, acVelDir, dist, acAlt, acSpeed, pdNearby, urgentCounterFire, learnedRangeScale, out bool rejectedBeaming, out bool rejectedCcip, out bool rejectedLowAlt, out float glideReachM, out float practicalRangeM, out float ccipShortM, aamIntercept, logDecisions))
+                    float bombTolScale = (learner != null && LearnRangeEnabled) ? learner.GetBombToleranceScale(meta.Key, cand.Category, effectiveLayers) : 1.0f;
+                    if (!InOptimalKillZone(ac, store, activePresetId, info, meta, t, toTarget, acVelDir, dist, acAlt, acSpeed, pdNearby, urgentCounterFire, learnedRangeScale, out bool rejectedBeaming, out bool rejectedCcip, out bool rejectedLowAlt, out float glideReachM, out float practicalRangeM, out float ccipShortM, aamIntercept, logDecisions, bombTolScale))
                     {
                         int cLvl = (rejectedBeaming || rejectedCcip || rejectedLowAlt) ? 2 : 1;
                         bool winsBestCue = cLvl > bestCueLevel || (cLvl == bestCueLevel && cueRankVal > bestCueRank);
@@ -1171,6 +1289,7 @@ namespace SALVO
                             }
                         }
                         rejRange++;
+                        RecordFireHold(ref hold, TargetHoldReason.Range, 3, info);
                         continue;
                     }
                     // Glide bombs know their real kinetic reach only after the kill-zone check:
@@ -1195,6 +1314,7 @@ namespace SALVO
                         if (envFail == 1)
                         {
                             rejAngle++;
+                            RecordFireHold(ref hold, TargetHoldReason.Angle, 5, info);
                             if (2 > bestCueLevel || (2 == bestCueLevel && cueRankVal > bestCueRank))
                             {
                                 bestCueLevel = 2;
@@ -1223,9 +1343,42 @@ namespace SALVO
                                 prevCueReason = planReason;
                             }
                         }
+                        else if (envFail == 4)
+                        {
+                            rejSpeed++;
+                            RecordFireHold(ref hold, TargetHoldReason.Speed, 5, info);
+                            if (2 > bestCueLevel || (2 == bestCueLevel && cueRankVal > bestCueRank))
+                            {
+                                bestCueLevel = 2;
+                                bestCueRank = cueRankVal;
+                                bestCueKind = 10;
+                                bestCueTarget = t;
+                                bestCueWpn = info;
+                                bestCueDist = dist;
+                                bestCueLayers = effectiveLayers;
+                                bestCueNeedSalvo = maxSalvo;
+                                bestCueToTarget = Vector3.zero;
+                                bestCueReason = planReason;
+                            }
+                            if (t == _prevPlannedTarget && (2 > prevCueLevel || (2 == prevCueLevel && cueRankVal > prevCueRank)))
+                            {
+                                prevCueValid = true;
+                                prevCueLevel = 2;
+                                prevCueRank = cueRankVal;
+                                prevCueKind = 10;
+                                prevCueWpn = info;
+                                prevCueDist = dist;
+                                prevCueTargetKm = 0f;
+                                prevCueLayers = effectiveLayers;
+                                prevCueNeedSalvo = maxSalvo;
+                                prevCueToTarget = Vector3.zero;
+                                prevCueReason = planReason;
+                            }
+                        }
                         else
                         {
                             rejRange++;
+                            RecordFireHold(ref hold, TargetHoldReason.Range, 3, info);
                         }
                         continue;
                     }
@@ -1246,6 +1399,7 @@ namespace SALVO
                         if (corr.Deferred)
                         {
                             rejLos++;
+                            RecordFireHold(ref hold, TargetHoldReason.Terrain, 6, info);
                             continue;
                         }
                         cruiseCorridorFactor = corr.Quality;
@@ -1279,6 +1433,7 @@ namespace SALVO
                                 prevCueReason = planReason;
                             }
                             rejLos++;
+                            RecordFireHold(ref hold, TargetHoldReason.Terrain, 6, info);
                             continue;
                         }
                     }
@@ -1394,6 +1549,7 @@ namespace SALVO
                     if (trajDeferred) continue;
                     if (!trajClear)
                     {
+                        RecordFireHold(ref hold, TargetHoldReason.Terrain, 6, info);
                         if (1 > bestCueLevel || (1 == bestCueLevel && cueRankVal > bestCueRank))
                         {
                             bestCueLevel = 1;
@@ -1428,6 +1584,9 @@ namespace SALVO
                                     && (info.targetRequirements.lineOfSight || (!info.overHorizon && !info.strategic && info.laserGuided))
                                     && !info.overHorizon && !info.glideBomb && !info.bomb && !IsFlaglessDispenser(info);
 
+                    hold.Priority = 99;
+                    hold.Reason = TargetHoldReason.None;
+                    hold.WeaponCode = GetCompactWeaponCode(info);
                     _shotQueue.Add(new ShotPlan
                     {
                         Target = t,
@@ -1447,6 +1606,11 @@ namespace SALVO
                         IrSalvoBudget = irBudget
                     });
                 }
+                if (hold.Priority < 0)
+                    hold.Reason = hold.ArmorBlocked ? TargetHoldReason.Armor : TargetHoldReason.Doctrine;
+                else if (hold.Priority == 99)
+                    hold.Reason = TargetHoldReason.None;
+                _fireHoldByTarget[t.persistentID] = hold;
             }
 
             // Laser locks already release early inside UpdateLaserLocks (stationary targets release
@@ -1462,6 +1626,7 @@ namespace SALVO
                 {
                     var cand = _candidates[ci];
                     Unit t = cand.Unit;
+                    bool lsHeavy = false;
                     Vector3 toTarget = t.transform.position - acPos;
                     float dist = toTarget.magnitude;
                     if (dist < 350f || dist > effectiveEngageRange) continue;
@@ -1484,10 +1649,18 @@ namespace SALVO
                     if (t is Missile mi)
                     {
                         if (aamIntercept == AamInterceptMode.Off) continue;
+                        if (mi.disabled || mi.MissedTarget()) continue;
                         Unit mt = null;
                         if (!mi.targetID.NotValid) UnitRegistry.TryGetUnit(mi.targetID, out mt);
                         if (mt == null && MissileTargetField != null) mt = MissileTargetField.GetValue(mi) as Unit;
                         if (mt != ac || dist > 4800f) continue;
+                        try
+                        {
+                            WeaponInfo mwi = mi.GetWeaponInfo();
+                            lsHeavy = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon);
+                        }
+                        catch { }
+                        if (!lsHeavy && mi.LosingGround()) continue;
                         if (!WsoDefense.IsRealThreat(mi, ac, out _, out _, out _)) continue;
                     }
 
@@ -1509,6 +1682,7 @@ namespace SALVO
                         if (!store.IsWeaponAllowed(activePresetId, info)) continue;
                         if (ws.SafetyIsOn(ac)) continue;
                         if (!CanWeaponTargetUnit(info, meta, t)) continue;
+                        if (!CanPenetrateArmor(info, t)) continue;
 
                         float doctrineWeight = store.GetWeight(doctrine, activePresetId, cand.Category, info);
                         if (doctrineWeight <= 0.001f) continue;
@@ -1635,6 +1809,12 @@ namespace SALVO
                         if (lsEnvFail != 0) continue;
 
                         int lsMaxSalvo = ComputeMaxSalvo(t, cand.Category, info, meta, aaSalvoBonus, 0, 0, false, learner, store, activePresetId);
+                        if (t is Missile)
+                        {
+                            int lsCap = lsHeavy ? 2 : 1;
+                            lsMaxSalvo = Mathf.Min(lsMaxSalvo, lsCap);
+                            if (alreadyInbound >= lsCap) continue;
+                        }
                         // Same staggered IR rule as the main queue: one heat-seeker at a time.
                         int lsIrBudget = 0;
                         if (meta.IsIrAam && !(t is Missile))
@@ -1733,6 +1913,7 @@ namespace SALVO
                         case 4: actionShort = "ALIGN " + kmStr + "k"; break;
                         case 2: actionShort = "CLIMB " + kmStr + "k"; break;
                         case 9: actionShort = "CLIMB " + kmStr + "k"; break;
+                        case 10: actionShort = "SPEED " + kmStr + "k"; break;
                         case 5: actionShort = "S" + bestCueNeedSalvo + "+ " + kmStr + "k"; break;
                         default: actionShort = kmStr + "k"; break;
                     }
@@ -1745,7 +1926,7 @@ namespace SALVO
                         0f,
                         Mathf.Max(1, bestCueNeedSalvo),
                         learner);
-                    WsoIntentIcon cueIcon = ResolveIdleIntentIcon(totalReadyAmmo, bestCueKind, rejAngle, rejSalvo, rejLaser, rejRange, rejIr);
+                    WsoIntentIcon cueIcon = ResolveIdleIntentIcon(totalReadyAmmo, bestCueKind, rejAngle, rejSalvo, rejLaser, rejRange, rejIr, rejSpeed);
                     ActiveIntentIcon = cueIcon;
                     if (IsUnitObserved(bestCueTarget))
                     {
@@ -1762,7 +1943,7 @@ namespace SALVO
                 {
                     PlannedIntent = default;
                     ActiveKillChancePct = 0;
-                    ActiveIntentIcon = ResolveIdleIntentIcon(totalReadyAmmo, bestCueKind, rejAngle, rejSalvo, rejLaser, rejRange, rejIr);
+                    ActiveIntentIcon = ResolveIdleIntentIcon(totalReadyAmmo, bestCueKind, rejAngle, rejSalvo, rejLaser, rejRange, rejIr, rejSpeed);
                     if (_prevPlannedTarget != null)
                     {
                         _prevPlannedTarget = null;
@@ -1862,10 +2043,12 @@ namespace SALVO
                 {
                     FlightCue = PrefixPriorityReason(FormatDeferredCue(ac, bestCueKind, bestCueTarget, bestCueWpn, bestCueDist, bestCueTargetKm, bestCueLayers, bestCueNeedSalvo, bestCueToTarget, ru), bestCueReason, ru);
                     FlightCueLevel = bestCueKind > 0 ? bestCueLevel : 0;
-                    FlightCueNearCursor = bestCueKind == 2 || bestCueKind == 4 || bestCueKind == 8 || bestCueKind == 9;
+                    FlightCueNearCursor = bestCueKind == 2 || bestCueKind == 4 || bestCueKind == 8 || bestCueKind == 9 || bestCueKind == 10;
                     if (bestCueKind == 8) LastStatus = ru ? "СВЕДИ CCIP" : "ALIGN CCIP";
                     else if (bestCueKind == 9) LastStatus = ru ? "НАБОР · РЕЛЬЕФ" : "CLIMB · TERRAIN";
+                    else if (bestCueKind == 10) LastStatus = ru ? "ЖДУ СКОРОСТЬ / ВЫСОТУ" : "HOLD · SPEED / ALT";
                     else if (rejAngle > 0) LastStatus = ru ? "ДОВЕРНИ НА ЦЕЛЬ" : "ALIGN TARGET";
+                    else if (rejSpeed > 0) LastStatus = ru ? "ЖДУ СКОРОСТЬ" : "HOLD · SPEED";
                     else if (rejRange > 0) LastStatus = ru ? "ЖДУ ОКНО ПУСКА" : "HOLD · KILL ZONE";
                     else if (bestCueKind == 0 && bestCueTarget == null && armorRejectTarget != null)
                     {
@@ -1877,12 +2060,12 @@ namespace SALVO
                     }
                     else
                     {
-                        string wr = DominantWaitReason(ru, rejRange, rejAngle, rejSalvo, rejLaser, rejIr, rejArmor, rejAmmo, rejAllow, rejVal, rejOpp);
+                        string wr = DominantWaitReason(ru, rejRange, rejAngle, rejSpeed, rejSalvo, rejLaser, rejIr, rejArmor, rejAmmo, rejAllow, rejVal, rejOpp);
                         LastStatus = wr ?? (ru ? "ГОТОВ" : "READY");
                     }
                 }
 
-                UpdateNoseFocus(ac, store, activePresetId, doctrine, totalReadyAmmo, rejRange, rejAngle, rejLos, rejAllow, rejArmor, rejLaser, rejSalvo);
+                UpdateNoseFocus(ac, totalReadyAmmo);
                 if (logDecisions && Time.time - _lastNoTargetLog > 6f)
                 {
                     _lastNoTargetLog = Time.time;
@@ -1893,7 +2076,7 @@ namespace SALVO
                     else
                     {
                         SalvoPlugin.Logger.LogInfo(
-                            $"[SALVO] idle: cand={_candidates.Count} ammo={totalReadyAmmo} doc={doctrine} rej(rng={rejRange},ang={rejAngle},los={rejLos},stale={rejStale},am={rejAmmo},saf={rejSafe},cd={rejCd},alw={rejAllow},arm={rejArmor},lsr={rejLaser}[noDes={rejLaserNo},rng={rejLaserRng},pend={rejLaserPend},chan={rejLaserCh}],slv={rejSalvo},ir={rejIr},val={rejVal},opp={rejOpp})");
+                            $"[SALVO] idle: cand={_candidates.Count} ammo={totalReadyAmmo} doc={doctrine} rej(rng={rejRange},ang={rejAngle},spd={rejSpeed},los={rejLos},stale={rejStale},am={rejAmmo},saf={rejSafe},cd={rejCd},alw={rejAllow},arm={rejArmor},lsr={rejLaser}[noDes={rejLaserNo},rng={rejLaserRng},pend={rejLaserPend},chan={rejLaserCh}],slv={rejSalvo},ir={rejIr},val={rejVal},opp={rejOpp})");
                     }
                 }
                 return;
@@ -1928,6 +2111,12 @@ namespace SALVO
                     break;
                 }
                 rejLos++;
+                if (_fireHoldByTarget.TryGetValue(plan.Target.persistentID, out var losHold))
+                {
+                    losHold.Reason = TargetHoldReason.Terrain;
+                    losHold.Priority = 6;
+                    _fireHoldByTarget[plan.Target.persistentID] = losHold;
+                }
             }
 
             if (firstValid < 0)
@@ -1963,7 +2152,7 @@ namespace SALVO
             }
 
             var top = _shotQueue[firstValid];
-            UpdateNoseFocus(ac, store, activePresetId, doctrine, totalReadyAmmo, rejRange, rejAngle, rejLos, rejAllow, rejArmor, rejLaser, rejSalvo, top.Target, GetCompactWeaponCode(top.Station.WeaponInfo), true);
+            UpdateNoseFocus(ac, totalReadyAmmo, top.Target, GetCompactWeaponCode(top.Station.WeaponInfo), true);
             if (top.Target != _prevPlannedTarget)
             {
                 _prevPlannedTarget = top.Target;
@@ -2217,6 +2406,7 @@ namespace SALVO
             Missile prefabMissile = null;
             float prefabMass = 250f;
             float prefabFinArea = 0.15f;
+            float prefabTopSpeed = 0f;
             bool prefabHasActiveOrIrSeeker = false;
             bool prefabHasGuidanceSeeker = false;
             try
@@ -2231,11 +2421,16 @@ namespace SALVO
                             prefabFinArea = fa;
                     }
                     catch { }
+                    // Same source the game HUD/encyclopedia uses: WeaponInfo.GetMaxSpeed() resolves
+                    // the vanilla maxSpeed = -1 from the prefab's motors via GetTopSpeed(0, 0).
+                    try { float ts = prefabMissile.GetTopSpeed(0f, 0f); if (ts > 100f && !float.IsNaN(ts) && !float.IsInfinity(ts)) prefabTopSpeed = ts; } catch { }
                     try { prefabHasActiveOrIrSeeker = prefabMissile.GetComponent<ARHSeeker>() != null || prefabMissile.GetComponent<IRSeeker>() != null; } catch { }
                     try { prefabHasGuidanceSeeker = prefabMissile.GetComponentsInChildren<MissileSeeker>(true).Length > 0; } catch { }
                 }
             }
             catch { }
+            if (prefabTopSpeed <= 100f && info.maxSpeed > 100f && !float.IsNaN(info.maxSpeed) && !float.IsInfinity(info.maxSpeed))
+                prefabTopSpeed = info.maxSpeed;
 
             bool isIrAam = false;
             if (isAam && !isBvr)
@@ -2267,6 +2462,7 @@ namespace SALVO
                 PrefabMissile = prefabMissile,
                 PrefabMass = prefabMass,
                 PrefabFinArea = prefabFinArea,
+                PrefabTopSpeed = prefabTopSpeed,
                 PrefabHasActiveOrIrSeeker = prefabHasActiveOrIrSeeker,
                 PrefabHasGuidanceSeeker = prefabHasGuidanceSeeker
             };
@@ -2362,6 +2558,9 @@ namespace SALVO
             _nextGunRescan = 0f;
             _gunDeselectedId = default;
             _gunDeselectedUntil = 0f;
+            _lastAutoSelectedStation = -1;
+            _prevObservedStation = -1;
+            _manualStationHoldUntil = 0f;
             IsWinchester = false;
             GunFallbackActive = false;
             GunAmmoCount = 0;

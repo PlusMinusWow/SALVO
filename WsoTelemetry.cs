@@ -13,7 +13,7 @@ using UnityEngine;
 namespace SALVO
 {
     // 100% Native, Event-Driven, TimeScale-Immune Global Combat Telemetry Recorder (v2.5.0).
-    // - Saves outside game folder (Documents/SALVO/combat_telemetry.csv) so data is never lost!
+    // - Saves inside <mod folder>/data/combat_telemetry.csv next to SALVO.dll.
     // - Automatically audits loaded BepInEx plugins: allows visual/UI/control mods & weapon packs (e.g. ARX),
     //   but auto-pauses recording if gameplay-cheat mods (infinite ammo, godmode, speedhack, etc.) are present!
     // - Zero O(N^2) scans: caches PD units every 2.5s; uses simulation Time.time (immune to Time Warp).

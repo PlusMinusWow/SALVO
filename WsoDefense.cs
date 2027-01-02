@@ -156,8 +156,6 @@ namespace SALVO
             _alertedThreats.Clear();
             _trackedThreatMissiles.Clear();
             _wasNotched = false;
-            _mpFlareTriggerHeld = false;
-            _mpJamTriggerHeld = false;
             _lastJamFireT = -1f;
             _lastJamFireTime = -999f;
             _nextFlareTime = 0f;
@@ -174,72 +172,6 @@ namespace SALVO
             typeof(PilotPlayerState).GetField("simulatedThrottle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         private static readonly FieldInfo FieldCollective =
             typeof(PilotPlayerState).GetField("collective", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        private static readonly FieldInfo FieldCmStations =
-            typeof(CountermeasureManager).GetField("countermeasureStations", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        private static FieldInfo _fieldCmStationList;
-
-        private static bool SendMpCountermeasures(Aircraft ac, bool active, byte idx)
-        {
-            if (ac == null || ac.disabled) return false;
-            try
-            {
-                // Official public Aircraft.Countermeasures sets local activeIndex + NetworkcountermeasureTrigger
-                // AND sends CmdCountermeasures(active, idx) to the server (exact human-player path).
-                ac.Countermeasures(active, idx);
-                return true;
-            }
-            catch { return false; }
-        }
-
-        private float _mpFlareReleaseAt;
-        private byte _mpFlareIdx;
-        private bool _mpFlareTriggerHeld;
-        private bool _mpJamTriggerHeld;
-        private byte _mpJamIdx;
-
-        private static bool TryGetCountermeasureStationIndex(Aircraft ac, bool wantJammer, out byte stationIndex)
-        {
-            stationIndex = 0;
-            if (ac == null || ac.countermeasureManager == null || FieldCmStations == null) return false;
-            try
-            {
-                if (!(FieldCmStations.GetValue(ac.countermeasureManager) is System.Collections.IList stations)) return false;
-                for (int i = 0; i < stations.Count && i <= byte.MaxValue; i++)
-                {
-                    object st = stations[i];
-                    if (st == null) continue;
-                    if (_fieldCmStationList == null)
-                        _fieldCmStationList = st.GetType().GetField("countermeasures", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                    if (_fieldCmStationList == null) return false;
-                    if (!(_fieldCmStationList.GetValue(st) is System.Collections.IList cms)) continue;
-                    for (int j = 0; j < cms.Count; j++)
-                    {
-                        if (wantJammer ? (cms[j] is RadarJammer) : (cms[j] is FlareEjector))
-                        {
-                            stationIndex = (byte)i;
-                            return true;
-                        }
-                    }
-                }
-            }
-            catch { }
-            return false;
-        }
-
-        private void ReleaseMpCountermeasures(Aircraft ac)
-        {
-            if (ac == null || ac.disabled || !ac.IsClientOnly)
-            {
-                _mpFlareTriggerHeld = false;
-                _mpJamTriggerHeld = false;
-                return;
-            }
-            if (_mpFlareTriggerHeld && Time.time >= _mpFlareReleaseAt)
-            {
-                _mpFlareTriggerHeld = false;
-                try { SendMpCountermeasures(ac, false, _mpFlareIdx); } catch { }
-            }
-        }
 
         private static PilotPlayerState TryGetPlayerState(Aircraft ac)
         {
@@ -538,11 +470,12 @@ namespace SALVO
             bool reserveForLaser)
         {
             bool hasEcmCharge = chargeKJ >= 500f || charge01 >= 0.10f;
-            bool notchedBoost = isNotched && hasEcmCharge;
+            bool notchedBoost = isNotched && degToNotch <= 22f && hasEcmCharge;
+            // Effective break-lock window only: never burn capacitor 20-35 km out before ECM can break lock.
             bool inWindow = notchedBoost
-                ? (distM <= Mathf.Max(ecmTrigDist, 35000f) || ttiS <= Mathf.Max(ecmTrigTti, 32f))
+                ? (distM <= Mathf.Max(ecmTrigDist * 1.45f, 8500f) || ttiS <= Mathf.Max(ecmTrigTti * 1.45f, 8.5f))
                 : (distM <= ecmTrigDist || ttiS <= ecmTrigTti);
-            bool alignedOrClose = degToNotch <= 48f || distM <= 3800f || ttiS <= 4.5f;
+            bool alignedOrClose = degToNotch <= 34f || distM <= 2600f || ttiS <= 3.2f;
             bool yieldToLaser = !isNotched && reserveForLaser && charge01 < 0.20f && chargeKJ < 1500f;
             return inWindow && alignedOrClose && !yieldToLaser;
         }
@@ -574,7 +507,7 @@ namespace SALVO
             }
         }
 
-        public void Update(Aircraft ac, bool autoFlares, bool autoJammer, bool showNotch, float powerCharge01 = 1f, float chargeKJ = 0f, bool reserveForLaser = false, WsoAdaptiveLearner learner = null, FlareProfile flareProfile = FlareProfile.Balanced, EcmWindowProfile ecmProfile = EcmWindowProfile.Balanced, bool autoThrottleIr = true, bool allowMpClientActive = false)
+        public void Update(Aircraft ac, bool autoFlares, bool autoJammer, bool showNotch, float powerCharge01 = 1f, float chargeKJ = 0f, bool reserveForLaser = false, WsoAdaptiveLearner learner = null, FlareProfile flareProfile = FlareProfile.Balanced, EcmWindowProfile ecmProfile = EcmWindowProfile.Balanced, bool autoThrottleIr = true)
         {
             ResetPerTick();
             if (ac != null && _lastAc != ac)
@@ -583,8 +516,6 @@ namespace SALVO
                 _hasSavedIrThrottle = false;
                 _savedIrThrottle = 0f;
                 _irThrottleHoldUntil = 0f;
-                _mpFlareTriggerHeld = false;
-                _mpJamTriggerHeld = false;
                 _lastAc = ac;
                 LastThreatName = "";
                 LastThreatOwnerName = "";
@@ -635,17 +566,11 @@ namespace SALVO
             var mws = ac.GetMissileWarningSystem();
             if (mws == null || mws.knownMissiles == null || mws.knownMissiles.Count == 0)
             {
-                ReleaseMpCountermeasures(ac);
-                if (ac.IsClientOnly && _mpJamTriggerHeld)
-                {
-                    _mpJamTriggerHeld = false;
-                    try { SendMpCountermeasures(ac, false, _mpJamIdx); } catch { }
-                }
                 if (AutoThrottleActive)
                 {
                     bool safeHold = false;
                     try { safeHold = ac.radarAlt > 65f && !ac.IsLanded(); } catch { }
-                    if (!autoThrottleIr || (ac.IsClientOnly && !allowMpClientActive) || !safeHold || Time.time >= _irThrottleHoldUntil)
+                    if (!autoThrottleIr || ac.IsClientOnly || !safeHold || Time.time >= _irThrottleHoldUntil)
                     {
                         ReleaseAutoThrottle(ac);
                     }
@@ -843,7 +768,7 @@ namespace SALVO
             bool irUrgent = !isRotorcraft && urgentIr != null && urgentIrTti <= 6.0f;
             bool safeToCut = false;
             try { safeToCut = !isRotorcraft && ac.radarAlt > 65f && !ac.IsLanded(); } catch { }
-            if (!isRotorcraft && autoThrottleIr && (!ac.IsClientOnly || allowMpClientActive))
+            if (!isRotorcraft && autoThrottleIr && !ac.IsClientOnly)
             {
                 SuggestCutThrottleForIr = false;
                 if (irUrgent && safeToCut)
@@ -888,8 +813,7 @@ namespace SALVO
             }
 
             // 1. IR Flares: configurable Conservative / Balanced / Aggressive cadence; faster burst vs 2+ IR missiles.
-            ReleaseMpCountermeasures(ac);
-            if (autoFlares && urgentIr != null && flareEjector != null && FlareAmmo > 0 && Time.time >= _nextFlareTime)
+            if (autoFlares && !ac.IsClientOnly && urgentIr != null && flareEjector != null && FlareAmmo > 0 && Time.time >= _nextFlareTime)
             {
                 GetFlareTimings(flareProfile,
                     out float fUrgentTti, out float fUrgentDist, out float fUrgentCd,
@@ -905,17 +829,7 @@ namespace SALVO
                 {
                     try
                     {
-                        if (ac.IsClientOnly && TryGetCountermeasureStationIndex(ac, false, out byte fIdx))
-                        {
-                            SendMpCountermeasures(ac, true, fIdx);
-                            _mpFlareIdx = fIdx;
-                            _mpFlareTriggerHeld = true;
-                            _mpFlareReleaseAt = Time.time + 0.16f;
-                        }
-                        else
-                        {
-                            flareEjector.Fire();
-                        }
+                        flareEjector.Fire();
                         _nextFlareTime = Time.time + fireCd;
                     }
                     catch { }
@@ -923,8 +837,8 @@ namespace SALVO
             }
 
             // 2. Radar Jammer (ECM): pick stable notch target (0.8s hysteresis) and avoid gifting position to a closer HOJ threat.
-            float ecmTrigDist = 7500f;
-            float ecmTrigTti = 8f;
+            float ecmTrigDist = 4200f;
+            float ecmTrigTti = 4.6f;
             Missile notchTarget = urgentRadar;
             if (urgentRadar != null && !_notchLockId.NotValid && Time.time < _notchLockUntil && urgentRadar.persistentID != _notchLockId)
             {
@@ -981,24 +895,12 @@ namespace SALVO
                             reserveForLaser);
 
                     bool fireFailed = false;
-                    if (shouldJam && Time.deltaTime > 0f && Time.timeSinceLevelLoad > _lastJamFireT)
+                    if (shouldJam && !ac.IsClientOnly && Time.deltaTime > 0f && Time.timeSinceLevelLoad > _lastJamFireT)
                     {
                         _lastJamFireT = Time.timeSinceLevelLoad;
                         try
                         {
-                            if (ac.IsClientOnly && TryGetCountermeasureStationIndex(ac, true, out byte jIdx))
-                            {
-                                if (!_mpJamTriggerHeld || _mpJamIdx != jIdx)
-                                {
-                                    SendMpCountermeasures(ac, true, jIdx);
-                                    _mpJamIdx = jIdx;
-                                    _mpJamTriggerHeld = true;
-                                }
-                            }
-                            else
-                            {
-                                radarJammer.Fire();
-                            }
+                            radarJammer.Fire();
                             _lastJamFireTime = Time.time;
                             if (_ecmTracks.TryGetValue(jamTarget.persistentID, out var fireTrack))
                             {
@@ -1011,29 +913,14 @@ namespace SALVO
                             fireFailed = true;
                         }
                     }
-                    else if (!shouldJam && ac.IsClientOnly && _mpJamTriggerHeld)
-                    {
-                        _mpJamTriggerHeld = false;
-                        try { SendMpCountermeasures(ac, false, _mpJamIdx); } catch { }
-                    }
                     JammerActive = !fireFailed && shouldJam && (Time.time - _lastJamFireTime < 0.12f);
                     Notch.JammerFiring = JammerActive;
                 }
                 else
                 {
-                    if (ac.IsClientOnly && _mpJamTriggerHeld)
-                    {
-                        _mpJamTriggerHeld = false;
-                        try { SendMpCountermeasures(ac, false, _mpJamIdx); } catch { }
-                    }
                     JammerActive = false;
                     Notch.JammerFiring = false;
                 }
-            }
-            else if (ac.IsClientOnly && _mpJamTriggerHeld)
-            {
-                _mpJamTriggerHeld = false;
-                try { SendMpCountermeasures(ac, false, _mpJamIdx); } catch { }
             }
 
             // Throttled ECM report: the next log states the exact blocker (hardware/charge/target).

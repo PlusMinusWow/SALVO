@@ -110,7 +110,17 @@ namespace SALVO
         private static bool CanWeaponTargetUnit(WeaponInfo info, in WeaponMeta meta, Unit t)
         {
             if (info == null || t == null) return false;
-            if (IsGroundOnlyOrdnance(info) && (t is Aircraft || t is Missile)) return false;
+            // HARD air-target exclusion: no bomb, glide bomb, free-fall bomb, cluster carrier /
+            // flagless dispenser, or any weapon with no meaningful anti-air/anti-missile/anti-radar
+            // effectiveness may ever be planned or fired at an Aircraft or a Missile (including
+            // parked / hovering aircraft). Bombs stay strictly surface ordnance.
+            if (t is Aircraft || t is Missile)
+            {
+                if (IsGroundOnlyOrdnance(info)) return false;
+                if (info.effectiveness.antiAir <= 0.05f &&
+                    info.effectiveness.antiMissile <= 0.05f &&
+                    info.effectiveness.antiRadar <= 0.5f) return false;
+            }
             if (meta.IsAam && !(t is Aircraft || t is Missile)) return false;
             if (!meta.IsAam && !IsGroundOnlyOrdnance(info))
             {
@@ -118,7 +128,7 @@ namespace SALVO
                 {
                     WeaponInfo tmwi = null;
                     try { tmwi = tm.GetWeaponInfo(); } catch { }
-                    bool isHeavyOrCruise = tmwi != null && (tmwi.nuclear || tmwi.strategic || tmwi.overHorizon || tmwi.targetRequirements.maxRange >= 18000f);
+                    bool isHeavyOrCruise = tmwi != null && (tmwi.nuclear || tmwi.strategic || tmwi.overHorizon);
                     if (isHeavyOrCruise)
                     {
                         if (info.effectiveness.antiMissile < 0.05f && info.effectiveness.antiAir < 0.40f) return false;
@@ -143,7 +153,6 @@ namespace SALVO
                     }
                 }
             }
-            if (!CanPenetrateArmor(info, t)) return false;
             return true;
         }
 
@@ -181,7 +190,7 @@ namespace SALVO
             return u != null && _emptyEnemies.Contains(u.persistentID);
         }
 
-        // Fair-play: do not poll hidden enemy weapon stations/ammo; "empty enemy" heuristic disabled.
+        // Fair-play: enemy ammo is not observed, so the "empty enemy" marker stays off.
         private bool RefreshEmptyEnemyTracking()
         {
             _emptyEnemies.Clear();
@@ -246,6 +255,71 @@ namespace SALVO
         {
             if (u == null) return false;
             return IsLowValueCategory(cat, u is Missile, u is Aircraft);
+        }
+
+        // Conservative harmless marker: only unarmed low-value support ground/naval-free units.
+        // Armed low-value vehicles (LCV25 AA/AT, Hexhound, MRAP, fire-control) never get ⊘.
+        public static bool IsHarmlessUnit(Unit u)
+        {
+            if (u == null || u.disabled) return false;
+            if (u is Missile || u is Aircraft || u is Ship) return false;
+            if (!(u is GroundVehicle || u is Building)) return false;
+            if (!IsLowValueTarget(u, GetTargetCategory(u))) return false;
+            if (WsoDoctrineStore.HasPointDefense(u)) return false;
+            var def = u.definition;
+            if (def == null) return false;
+            var role = def.roleIdentity;
+            if (role.antiAir > 0.01f || role.antiSurface > 0.01f || role.antiMissile > 0.01f || role.antiRadar > 0.01f)
+                return false;
+            if (def.typeIdentity.radar > 0.05f || def.typeIdentity.air > 0.05f || def.typeIdentity.missile > 0.05f)
+                return false;
+            return true;
+        }
+
+        public bool IsHarmlessEnemy(Unit u)
+        {
+            if (u == null || u.disabled) return false;
+            return IsUnitEmptyEnemy(u) || IsHarmlessUnit(u);
+        }
+
+        // Real interceptor average speed from the missile prefab (same source the game uses:
+        // WeaponInfo.GetMaxSpeed -> Missile.GetTopSpeed(0, 0)); safe fallback 850 m/s.
+        private static float ResolveInterceptorSpeed(WeaponInfo info, in WeaponMeta meta)
+        {
+            float top = meta.PrefabTopSpeed;
+            if (!(top > 100f) || float.IsNaN(top) || float.IsInfinity(top))
+            {
+                if (info != null && info.maxSpeed > 100f && !float.IsNaN(info.maxSpeed) && !float.IsInfinity(info.maxSpeed))
+                    top = info.maxSpeed;
+                else
+                    return 850f;
+            }
+            return Mathf.Clamp(top, 450f, 1400f) * 0.78f;
+        }
+
+        // Cruise / strategic missiles need enough launch airspeed and ground clearance: their
+        // motor spools up ~1.3-1.6 s after release, so a slow or low/diving launch drops into terrain.
+        internal const float CruiseConservativeMinLaunchSpeed = 150f; // game's own ALM-C450/ALND-4 minOwnerSpeed
+        private const float CruiseMinLaunchAltM = 60f;
+        private const float CruiseMinDiveAltM = 150f;
+
+        private static bool IsCruiseLaunchWeapon(WeaponInfo info, in WeaponMeta meta)
+        {
+            if (info == null || meta.IsAam) return false;
+            if (info.bomb || info.glideBomb || IsFlaglessDispenser(info)) return false;
+            return info.overHorizon || info.strategic || meta.IsCruiseMissile;
+        }
+
+        private static bool CanSafelyLaunchCruise(WeaponInfo info, in WeaponMeta meta, float acSpeed, float acAlt, Vector3 acVelDir)
+        {
+            if (!IsCruiseLaunchWeapon(info, meta)) return true;
+            float minSpeed = info.targetRequirements.minOwnerSpeed;
+            if (!(minSpeed > 1f)) minSpeed = CruiseConservativeMinLaunchSpeed;
+            if (acSpeed < minSpeed) return false;
+            // Low and level / low and diving: the release drop can reach the ground or sea.
+            if (acAlt < CruiseMinLaunchAltM && acVelDir.y <= 0.05f) return false;
+            if (acAlt < CruiseMinDiveAltM && acVelDir.y < -0.15f) return false;
+            return true;
         }
 
         // Delegated to WsoBombBallistics (Phase 1 Clean Architecture split).
@@ -403,7 +477,8 @@ namespace SALVO
             out float practicalRangeM,
             out float ccipShortM,
             AamInterceptMode aamIntercept = AamInterceptMode.Auto,
-            bool logCcip = false)
+            bool logCcip = false,
+            float bombTolScale = 1.0f)
         {
             rejectedBeaming = false;
             rejectedCcip = false;
@@ -425,20 +500,73 @@ namespace SALVO
             float maxM = (isFreeFallOrDisp && !isCustom) ? Mathf.Max(effectiveMaxKm, capKm) * 1000f : effectiveMaxKm * 1000f;
             float physRangeScale = Mathf.Min(1.0f, learnedRangeScale);
 
-            if (target is Missile)
+            if (target is Missile mi)
             {
                 bool broad = aamIntercept == AamInterceptMode.AlliesAndSelf || aamIntercept == AamInterceptMode.Auto;
-                float cap = info != null
-                    ? Mathf.Clamp(info.targetRequirements.maxRange * 0.85f, broad ? 9500f : 4800f, broad ? 22000f : 14000f)
-                    : (broad ? 9500f : 4800f);
-                return dist >= 50f && dist <= cap;
+                // Real kinematic reachability: never launch an AAM at a missile that is already
+                // outrunning us or will hit its target before our interceptor can get there.
+                if (dist < 50f) return false;
+                bool isLongFlight = false;
+                try
+                {
+                    WeaponInfo mwi = mi.GetWeaponInfo();
+                    isLongFlight = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon);
+                }
+                catch { }
+
+                Vector3 mVel = mi.rb != null ? mi.rb.linearVelocity : Vector3.zero;
+                float mSpd = mVel.magnitude;
+                Vector3 acVel = ac.rb != null ? ac.rb.linearVelocity : acVelDir * acSpeed;
+                Vector3 toDir = dist > 1f ? (toTarget / dist) : acVelDir;
+                float closing = Vector3.Dot(acVel - mVel, toDir); // positive = closing, negative = receding
+
+                float aamSpd = ResolveInterceptorSpeed(info, meta);
+                if (!isLongFlight && closing < -aamSpd * 0.30f) return false;
+
+                float baseCap = info != null
+                    ? Mathf.Clamp(info.targetRequirements.maxRange * 0.72f, 3500f, broad ? 16000f : 10000f)
+                    : (broad ? 16000f : 10000f);
+                float kinScale = Mathf.Clamp(1f + closing / (aamSpd * 1.6f), 0.35f, 1.15f);
+                float reachM = baseCap * kinScale;
+                if (dist > reachM) return false;
+
+                float ourTti = dist / Mathf.Max(280f, aamSpd + closing * 0.5f);
+                if (!isLongFlight && ourTti > 16f) return false;
+
+                if (mSpd > 40f)
+                {
+                    Unit mt = null;
+                    if (!mi.targetID.NotValid) UnitRegistry.TryGetUnit(mi.targetID, out mt);
+                    if (mt == null && MissileTargetField != null)
+                    {
+                        try { mt = MissileTargetField.GetValue(mi) as Unit; } catch { }
+                    }
+                    if (mt != null && !mt.disabled)
+                    {
+                        Vector3 toTargetPos = mt.transform.position - mi.transform.position;
+                        float tgtDist = toTargetPos.magnitude;
+                        Vector3 mtVel = mt.rb != null ? mt.rb.linearVelocity : Vector3.zero;
+                        Vector3 dirToTarget = tgtDist > 1f ? (toTargetPos / tgtDist) : (mVel.sqrMagnitude > 1f ? mVel.normalized : toDir);
+                        float missileClosing = Vector3.Dot(mVel - mtVel, dirToTarget);
+                        if (missileClosing > 20f)
+                        {
+                            float missileTti = tgtDist / missileClosing;
+                            if (ourTti > missileTti * 0.85f) return false;
+                        }
+                    }
+                }
+                return true;
             }
 
+            bool isAnyBomb = info != null && (info.bomb || info.glideBomb || IsFlaglessDispenser(info));
             if (dist < minM || dist > maxM)
             {
-                // Plain free-fall bombs: the real ballistic envelope (CCIP check below) decides,
-                // not a preset slider radius. Any position where physics reaches is allowed.
-                if (!(info != null && info.bomb && !info.glideBomb)) return false;
+                // Bombs have no artificial minimum distance: real ballistic/glide reach + terrain clearance decides.
+                if (isAnyBomb)
+                {
+                    if (info.glideBomb && dist > maxM) return false;
+                }
+                else return false;
             }
 
             float acAltAsl = ac.GlobalPosition().y;
@@ -499,10 +627,6 @@ namespace SALVO
                 glideReachM = realGlideRange;
                 practicalRangeM = realGlideRange;
 
-                // Only reject impossible near-vertical drops directly beneath the aircraft.
-                if (!isCustom && altGain > 1200f && dist < altGain * 0.55f)
-                    return false;
-
                 float physMax = realGlideRange * (isCustom ? 1.02f : (IsClusterCarrier(info) ? 0.85f : 0.88f)) * physRangeScale;
                 if (!isCustom && target.rb != null)
                 {
@@ -510,7 +634,7 @@ namespace SALVO
                     float movingCap = ComputeMovingGlideCapMeters(tgtSpdH, acSpeed);
                     if (movingCap < physMax) physMax = movingCap;
                 }
-                if (physMax <= minM) return false;
+                if (physMax <= 100f) return false;
                 maxM = Mathf.Min(maxM, physMax);
                 return dist <= maxM;
             }
@@ -570,22 +694,19 @@ namespace SALVO
                 bool isGuidedBomb = info.laserGuided || info.glideBomb || meta.PrefabHasGuidanceSeeker;
                 float releaseTol = 0f;
 
+                float tolScale = Mathf.Clamp(bombTolScale, 0.75f, 1.85f);
                 if (isGuidedBomb)
                 {
-                    // Guided bombs: the seeker corrects the residual, it does NOT extend the
-                    // ballistic reach by kilometres (the old tof*185 pull released bombs up to
-                    // 4.5 km short). Allow a slightly wider window than unguided, nothing more.
-                    float tol = Mathf.Clamp(tof * 18f + 100f, 180f, 450f);
+                    // Guided bombs: tight baseline scaled by adaptive hit-rate learning (widens when hits succeed).
+                    float tol = Mathf.Clamp((45f + tof * 14f) * tolScale, 55f, 360f);
                     releaseTol = tol;
                     practicalRangeM = ccipTravelM + tol;
                     if (IsCcipOutOfForwardReach(alongErr, tol))
                     {
-                        // Target is simply too far for the current release envelope: this is a
-                        // range/approach problem, NOT a "align CCIP" problem (no stuck far CCIP cue).
                         rejectedCcip = false;
                         return false;
                     }
-                    if (alongErr > tol || latErr > tol * 2f)
+                    if (alongErr > tol || latErr > tol * 1.8f)
                     {
                         rejectedCcip = true;
                         return false;
@@ -593,11 +714,9 @@ namespace SALVO
                 }
                 else
                 {
-                    // Unguided free-fall bombs/dispensers: release only when the real ballistic
-                    // prediction (altitude, speed, dive/climb, drag) lands on the target now.
-                    // Reach itself is decided by physics above, not by a preset radius; no
-                    // invented lead margin, because a free-fall bomb cannot correct a miss.
-                    float tol = Mathf.Clamp(tof * 12f + 70f, 140f, 300f);
+                    // Unguided free-fall / parabolic-toss bombs: start around a tight ~20m ballistic
+                    // margin and let adaptive learning widen it when hits are confirmed (or tighten on misses).
+                    float tol = Mathf.Clamp((20f + tof * 6f) * tolScale, 22f, 165f);
                     releaseTol = tol;
                     practicalRangeM = ccipTravelM + tol;
                     if (IsCcipOutOfForwardReach(alongErr, tol))
@@ -668,14 +787,16 @@ namespace SALVO
             return dist <= maxM;
         }
 
-        private static WsoIntentIcon ResolveIdleIntentIcon(int totalReadyAmmo, int bestCueKind, int rejAngle, int rejSalvo, int rejLaser, int rejRange, int rejIr = 0)
+        private static WsoIntentIcon ResolveIdleIntentIcon(int totalReadyAmmo, int bestCueKind, int rejAngle, int rejSalvo, int rejLaser, int rejRange, int rejIr = 0, int rejSpeed = 0)
         {
             if (totalReadyAmmo <= 0) return WsoIntentIcon.RtbWinchester;
             if (bestCueKind == 2 || bestCueKind == 9) return WsoIntentIcon.ClimbLoft;
             if (bestCueKind == 4 || bestCueKind == 8) return WsoIntentIcon.AlignNose;
+            if (bestCueKind == 10) return WsoIntentIcon.ClosingRange;
             if (bestCueKind == 5) return WsoIntentIcon.HoldSalvo;
             if (bestCueKind == 1 || bestCueKind == 3) return WsoIntentIcon.ClosingRange;
             if (rejAngle > 0) return WsoIntentIcon.AlignNose;
+            if (rejSpeed > 0) return WsoIntentIcon.ClosingRange;
             if (rejSalvo > 0 || rejLaser > 0 || rejIr > 0) return WsoIntentIcon.HoldSalvo;
             if (rejRange > 0) return WsoIntentIcon.ClosingRange;
             return WsoIntentIcon.Standby;
@@ -708,7 +829,10 @@ namespace SALVO
         {
             offBoresightDeg = 0f;
             var req = info.targetRequirements;
-            if (req.minOwnerSpeed > 0f && acSpeed < req.minOwnerSpeed) return 3;
+            // Cruise/strategic missiles: real game minOwnerSpeed (ALM-C450/ALND-4 = 150 m/s) or
+            // conservative cruise floor, plus low-altitude / low-dive release safety.
+            if (!CanSafelyLaunchCruise(info, meta, acSpeed, acAlt, acVelDir)) return 4;
+            if (req.minOwnerSpeed > 0.5f && acSpeed < req.minOwnerSpeed) return 4;
 
             float tgtAlt = target.radarAlt;
             if (req.minAltitude > 0.1f && tgtAlt < req.minAltitude) return 3;
@@ -985,6 +1109,7 @@ namespace SALVO
         // Cached 1.0 s per target (600 m drift guard), hard-capped at 4 evals per tick.
         // Real ballistic path samples for free-fall / lobbed bombs (see WsoBombBallistics.SampleBombPath).
         private readonly Vector3[] _ballisticPathSamples = new Vector3[24];
+        private readonly List<(PersistentID, int)> _trajPruneBuffer = new List<(PersistentID, int)>(32);
 
         private bool CheckTrajectoryTerrainClearance(
             Vector3 acPos,
@@ -1003,7 +1128,9 @@ namespace SALVO
             deferred = false;
             float now = Time.time;
             bool glide = info != null && info.glideBomb;
-            bool hasExisting = _trajClearanceCache.TryGetValue(targetId, out var cached) &&
+            // Key by target AND weapon instance so two different bomb stations never share clearance.
+            var cacheKey = (targetId, info != null ? info.GetInstanceID() : 0);
+            bool hasExisting = _trajClearanceCache.TryGetValue(cacheKey, out var cached) &&
                                (now - cached.Timestamp) < 1.0f &&
                                (cached.FromPos - acPos).sqrMagnitude < 600f * 600f;
             if (hasExisting)
@@ -1032,7 +1159,7 @@ namespace SALVO
                 // Impact altitude lifted above target ground so the last sample never sits inside
                 // the terrain surface itself; the target's own colliders are ignored (bomb is FOR it).
                 int n = WsoBombBallistics.SampleBombPath(
-                    acPos, acVel, acFwd, altAsl, targetPos.y + 6f, info, prefabMissile,
+                    acPos, acVel, acFwd, altAsl, targetPos.y, info, prefabMissile,
                     _ballisticPathSamples, prefabMass, prefabFinArea);
                 bool clearB = true;
                 if (n >= 2)
@@ -1058,12 +1185,12 @@ namespace SALVO
                         prevB = nextB;
                     }
                 }
-                StoreTrajCache(targetId, hasExisting, cached, now, acPos, glide, clearB);
+                StoreTrajCache(cacheKey, hasExisting, cached, now, acPos, glide, clearB);
                 return clearB;
             }
 
             Vector3 p0 = acPos + Vector3.up * 12f;
-            Vector3 p1 = targetPos + Vector3.up * (glide ? 10f : 24f);
+            Vector3 p1 = new Vector3(targetPos.x, targetPos.y, targetPos.z);
 
             // Free-fall / dispenser: mild ballistic apex proportional to upward release velocity.
             // Glide: real shallow glide slope (only mild climb if aircraft is pitching up; never a fake +420 m loft).
@@ -1096,7 +1223,7 @@ namespace SALVO
             {
                 Vector3 finalApproach = Vector3.Lerp(p0, p1, 0.85f);
                 finalApproach.y = Mathf.Max(finalApproach.y, targetPos.y + 18f);
-                Vector3 impactPt = targetPos + Vector3.up * 6f;
+                Vector3 impactPt = new Vector3(targetPos.x, targetPos.y, targetPos.z);
                 if (Physics.Linecast(finalApproach, impactPt, out hit, mask))
                 {
                     Unit hitUnit = hit.collider != null ? hit.collider.GetComponentInParent<Unit>() : null;
@@ -1109,18 +1236,18 @@ namespace SALVO
                 }
             }
 
-            StoreTrajCache(targetId, hasExisting, cached, now, acPos, glide, clear);
+            StoreTrajCache(cacheKey, hasExisting, cached, now, acPos, glide, clear);
             return clear;
         }
 
-        private void StoreTrajCache(PersistentID targetId, bool hasExisting, TrajClearanceCache cached, float now, Vector3 acPos, bool glide, bool clear)
+        private void StoreTrajCache((PersistentID, int) cacheKey, bool hasExisting, TrajClearanceCache cached, float now, Vector3 acPos, bool glide, bool clear)
         {
             if (_trajClearanceCache.Count > 128)
             {
-                _pruneBuffer.Clear();
+                _trajPruneBuffer.Clear();
                 foreach (var kv in _trajClearanceCache)
-                    if ((now - kv.Value.Timestamp) > 4.0f) _pruneBuffer.Add(kv.Key);
-                for (int i = 0; i < _pruneBuffer.Count; i++) _trajClearanceCache.Remove(_pruneBuffer[i]);
+                    if ((now - kv.Value.Timestamp) > 4.0f) _trajPruneBuffer.Add(kv.Key);
+                for (int i = 0; i < _trajPruneBuffer.Count; i++) _trajClearanceCache.Remove(_trajPruneBuffer[i]);
                 if (_trajClearanceCache.Count > 160) _trajClearanceCache.Clear();
             }
             TrajClearanceCache entry = hasExisting ? cached : new TrajClearanceCache { Timestamp = now, FromPos = acPos };
@@ -1128,7 +1255,7 @@ namespace SALVO
             else { entry.HasBallistic = true; entry.ClearBallistic = clear; }
             entry.Timestamp = now;
             entry.FromPos = acPos;
-            _trajClearanceCache[targetId] = entry;
+            _trajClearanceCache[cacheKey] = entry;
         }
 
         // Dynamic Salvo Sizing: small weapons start at a minimum of 2 (GS25 always 2), everything else at 1,
@@ -1249,7 +1376,7 @@ namespace SALVO
             _convoyUnits.Clear();
 
             for (int i = 0; i < _candidates.Count; i++)
-                if (_candidates[i].Unit is GroundVehicle)
+                if (_candidates[i].LiveTracked && _candidates[i].Unit is GroundVehicle)
                     _convoyUnits.Add(_candidates[i].Unit);
 
             for (int i = 0; i < _convoyUnits.Count; i++)
@@ -1482,6 +1609,7 @@ namespace SALVO
                 if (ws.SafetyIsOn(ac)) continue;
                 if (store.GetWeight(doctrine, activePresetId, cat, info) <= 0.001f) continue;
                 if (!CanWeaponTargetUnit(info, meta, target)) continue;
+                if (!CanPenetrateArmor(info, target)) continue;
                 if (info.laserGuided && !hasLaser) continue;
                 if (info.targetRequirements.minValue > 0.5f && target.definition != null && tgtVal < info.targetRequirements.minValue) continue;
                 ws.AccountAmmo();
@@ -1508,7 +1636,7 @@ namespace SALVO
                     if (IsPlayerMissile(mi, ac) || (hq != null && mi.NetworkHQ == hq)) continue;
                     WeaponInfo mwi = null;
                     try { mwi = mi.GetWeaponInfo(); } catch { }
-                    bool isHeavy = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon || mwi.targetRequirements.maxRange >= 18000f);
+                    bool isHeavy = mwi != null && (mwi.nuclear || mwi.strategic || mwi.overHorizon);
                     float miDist = Vector3.Distance(mi.transform.position, acPos);
                     if (mi.LosingGround() && !isHeavy && miDist >= 3500f) continue;
                     if (_seenBuffer.Add(mi.persistentID))
